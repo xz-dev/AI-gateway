@@ -14,7 +14,7 @@
     set -e
     cd {{ ai_ops_squid_remote_dir | quote }}
     grep -Fx -- '# policy-sha256: {{ __ai_ops_squid_source.stat.checksum }}' squid.conf
-    sha256sum -c .manifest.txt --quiet
+    sha256sum -c .manifest.txt >/dev/null
   changed_when: false
   check_mode: false
   when: not ansible_check_mode or ai_ops_squid_source_only | bool

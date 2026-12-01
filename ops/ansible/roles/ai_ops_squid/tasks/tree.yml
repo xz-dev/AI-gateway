@@ -34,7 +34,8 @@
       echo "no remote manifest (first deploy)"; exit 0
     fi
     cd {{ ai_ops_squid_remote_dir | quote }}
-    if sha256sum -c .manifest.txt --quiet 2>/dev/null; then
+    # Keep the check compatible with BusyBox sha256sum on Alpine.
+    if sha256sum -c .manifest.txt >/dev/null; then
       echo "remote tree matches manifest"
     else
       echo "REMOTE DRIFT DETECTED in {{ ai_ops_squid_remote_dir }}" >&2
