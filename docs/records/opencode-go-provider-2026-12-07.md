@@ -81,8 +81,18 @@ stop and start only `cli-proxy-api` with
 and redeploy the egress policy from `policy-before.json`. Do not restore the
 SQLite backup over the live database.
 
-## Not verified
+## Cache affinity (checked later the same day)
 
-No inference probe was sent, so prompt-cache hits were not measured. Cache
-affinity depends on clients sending a stable `X-Opencode-Session` per
-conversation; CPA passes that header through and does not synthesize one.
+Two same-session Responses calls (33106-token shared prefix, stable
+`X-Opencode-Session`, `prompt_cache_key`) against `opencode/subq-savant-1.4-free`
+returned `input_tokens` 33106 both times, with
+`input_tokens_details.cached_tokens` 0 then 33024 (99.8%) and the matching
+`opencode.tokens.cache_read` 0 then 33024. The header passthrough is what makes
+this work: with `X-Opencode-Session` the upstream answers 200, while the same
+request carrying only `X-Session-ID` is rejected with 400
+`Request is missing x-opencode-session`. CPA forwards the client header and does
+not synthesize one, so a client that sends no stable session id per
+conversation gets no cache affinity from this provider.
+
+Not verified: a paid model (the Go 5-hour limit was exhausted during the
+check), and websocket transport (disabled for this entry).
