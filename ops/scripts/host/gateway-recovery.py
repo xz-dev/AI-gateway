@@ -36,6 +36,8 @@ CHECKS = {
     "apisix-models": (9080, "/healthz", 200),
     "cloudflared": OBSERVE_HTTP["cloudflared"][1:],
 }
+# Exit-node client. Its Docker healthcheck is the only restart contract.
+NATIVE_RESTART = ("xai-tailnet-proxy",)
 GRACE = 120
 FAILURES = 3
 COOLDOWN = 600
@@ -242,9 +244,11 @@ def coverage(containers, report):
                 kind, result = "worker_cycle_progress", worker_health(container, time.time())
             elif service in ("postgres", "provider-sidecar"):
                 kind, result = "audited_native", native_health(container, time.time())
+            elif service in NATIVE_RESTART:
+                kind, result = "audited_native", native_probe(container, time.time())
             else:
                 kind, result = "unsupported", {"ok": None, "reason": "role_contract_unknown"}
-            rows.append({"service": service, "kind": kind, "autoRecovery": service in CHECKS, **result})
+            rows.append({"service": service, "kind": kind, "autoRecovery": service in CHECKS or service in NATIVE_RESTART, **result})
         except (OSError, RuntimeError, ValueError, KeyError, http.client.HTTPException) as exc:
             rows.append({"service": service, "ok": None, "reason": type(exc).__name__})
             break  # Do not hammer a failing runtime; report incomplete inventory explicitly.
@@ -266,6 +270,64 @@ def save(state, filename):
         stream.flush()
         os.fsync(stream.fileno())
     temporary.replace(filename)
+
+
+def native_probe(container, now):
+    """Starting is not failure. Missing or stale probes stay unknown."""
+    status = ((container.get("State") or {}).get("Health") or {}).get("Status")
+    if status == "starting":
+        return {"ok": None, "reason": "native_probe_starting"}
+    return native_health(container, now)
+
+
+def recover_native(state, now, filename, apply):
+    """Restart one unhealthy exit-node client. Absence is not a gateway failure."""
+    rows = []
+    for service in NATIVE_RESTART:
+        try:
+            container = inspect([f"{PROJECT}-{service}-1"])[0]
+        except FileNotFoundError:
+            rows.append({"service": service, "action": "skip_missing"})
+            continue
+        if not owned(container, service):
+            rows.append({"service": service, "action": "skip_unowned"})
+            continue
+        current = container["State"]
+        if not current.get("Running") or current.get("Paused") or current.get("Restarting"):
+            rows.append({"service": service, "action": "skip_not_running"})
+            continue
+        instance = container["Id"] + ":" + current["StartedAt"]
+        started = datetime.datetime.fromisoformat(current["StartedAt"].replace("Z", "+00:00")).timestamp()
+        if now - started < GRACE:
+            state[service], _ = decision(state.get(service, {}), instance, None, now, started)
+            rows.append({"service": service, "action": "startup_grace"})
+            continue
+        result = native_probe(container, now)
+        entry, restart = decision(state.get(service, {}), instance, result["ok"], now, started)
+        state[service] = entry
+        row = {"service": service, **result, "failures": entry["failures"], "action": "observe"}
+        if restart:
+            row["action"] = "would_restart"
+            if apply:
+                fresh = inspect([container["Id"]])[0]
+                if (fresh["Id"] != container["Id"] or not owned(fresh, service)
+                        or fresh["State"]["StartedAt"] != current["StartedAt"]
+                        or not fresh["State"].get("Running") or fresh["State"].get("Paused")
+                        or fresh["State"].get("Restarting")):
+                    row["action"] = "skip_changed_instance"
+                else:
+                    entry["restarts"].append(now)
+                    entry["failures"] = 0
+                    save(state, filename)
+                    try:
+                        docker_api("POST", "/containers/" + quote(container["Id"], safe="") + "/restart?t=10", timeout=25)
+                        row["action"] = "restarted"
+                    except (OSError, RuntimeError, http.client.HTTPException):
+                        row["action"] = "restart_outcome_unknown_cooldown"
+        rows.append(row)
+        if apply and row["action"] in ("restarted", "restart_outcome_unknown_cooldown"):
+            break
+    return rows
 
 
 def startup_unit_health():
@@ -369,11 +431,13 @@ def run(apply):
         report.append(row)
         if apply and row["action"] in ("restarted", "restart_outcome_unknown_cooldown"):
             break  # One application per cycle; never restart the whole dependency chain.
+    did_restart = any(row.get("action") in ("restarted", "restart_outcome_unknown_cooldown") for row in report)
+    native = [] if did_restart else recover_native(state, now, filename, apply)
     if apply:
         save(state, filename)
     observations = coverage(containers, report)
     print(json.dumps({"apply": apply, "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                      "checks": report, "coverage": observations,
+                      "checks": report, "native": native, "coverage": observations,
                       "startup_unit": startup_unit_health()}), flush=True)
 
 

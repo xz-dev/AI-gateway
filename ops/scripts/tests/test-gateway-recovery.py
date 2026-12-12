@@ -554,6 +554,43 @@ class RoleHealthTests(unittest.TestCase):
         self.assertIsNone(health.role_health("netns", self.proc)["ok"])
         self.assertIsNone(health.role_health("relay", self.proc / "missing", command="TCP-LISTEN:8317")["ok"])
 
+    def test_exit_proxy_restarts_after_three_unhealthy_probes_and_skips_when_missing(self):
+        started = "1970-01-01T00:00:01+00:00"
+        container = {
+            "Id": "xai", "Name": "/ai-gateway-xai-tailnet-proxy-1",
+            "Config": {
+                "Labels": {"com.docker.compose.project": "ai-gateway",
+                           "com.docker.compose.service": "xai-tailnet-proxy"},
+                "Healthcheck": {"Interval": 0, "Timeout": 0}},
+            "State": {"Running": True, "Pid": 5, "StartedAt": started,
+                      "Health": {"Status": "unhealthy",
+                                 "Log": [{"End": "1970-01-01T00:16:20+00:00"}]}}}
+        attempts = []
+
+        def inspect(names):
+            if names == ["missing"]:
+                raise FileNotFoundError("docker_object_not_found")
+            return [container]
+
+        def api(method, path, timeout=10):
+            attempts.append((method, path))
+            return None
+
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(recovery, "STATE_DIR", Path(directory)), \
+                mock.patch.object(recovery, "inspect", side_effect=inspect), \
+                mock.patch.object(recovery, "docker_api", side_effect=api):
+            state = {}
+            for _ in range(2):
+                rows = recovery.recover_native(state, 1000, Path(directory) / "state.json", True)
+                self.assertEqual(rows[-1]["action"], "observe")
+            rows = recovery.recover_native(state, 1000, Path(directory) / "state.json", True)
+            self.assertEqual(rows[-1]["action"], "restarted")
+            self.assertEqual(attempts, [("POST", "/containers/xai/restart?t=10")])
+            recovery.inspect.side_effect = lambda names: (_ for _ in ()).throw(FileNotFoundError())
+            missing = recovery.recover_native({}, 1000, Path(directory) / "state.json", True)
+            self.assertEqual(missing, [{"service": "xai-tailnet-proxy", "action": "skip_missing"}])
+
 
 if __name__ == "__main__":
     unittest.main()
