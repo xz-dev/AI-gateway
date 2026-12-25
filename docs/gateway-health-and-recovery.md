@@ -6,6 +6,13 @@ Health has three separate meanings:
 - **Dependency readiness:** required upstream components respond. A readiness failure does not authorize restarting every downstream proxy.
 - **Request success:** a real user request completes, including its terminal stream event. Local health and HTTP 200 alone do not prove this.
 
+## Responses timeouts and abnormal closes
+
+1. Record the local time with zone, client version, endpoint path, model, effort, first visible event, terminal status and a redacted attempt ID. Never collect prompts or tokens. Subtract elapsed time to compare starts, not just failure times. A body size or truncated session prefix does not identify a session.
+2. For `504 first_output_timeout`, check Sub2API's phase and budget. `response_headers` means no headers at that hop. CPA may buffer handshakes; it does not establish that Codex sent nothing. AISIX or CPA 499 at the deadline may be the same cancellation. For fast 502s, inspect the actual target and native CPA inventory, not just the merged catalog.
+3. For WS 1006, separate active-turn EOF from idle or post-error cleanup. Compare connection ages, last frames, client settings and actual tunnel re-registrations. Simultaneous closes of different ages suggest a shared path; nearly identical lifetimes suggest a timer. An APISIX 101 proves only an upgrade. A Keeper internal 502 is not a client HTTP response.
+4. Check delivery through the terminal event, not just HTTP 200 or usage. Do not add retries to mask a deadline or replay partial output. See [incident evidence](records/codex-first-output-research-2026-12-24.md), [timeout rollout and rollback](records/responses-timeouts-2026-12-24.md) and [WS termination](websocket-termination.md#decision).
+
 ## Application recovery
 
 `ops/scripts/host/gateway-recovery.py` runs on the Docker host through `ai-gateway-recovery.timer`. It uses Python's standard library, the local Docker Unix socket, and Linux network namespaces. Python 3.12 or later with `os.setns` is required. Probes use direct local sockets, not proxy environment variables, and never request provider inference.

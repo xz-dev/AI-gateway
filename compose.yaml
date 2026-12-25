@@ -543,7 +543,7 @@ services:
   ai-sse-keepalive-proxy:
     build:
       context: ./services/middleware/ai-sse-keepalive-proxy
-    image: ${AI_SSE_KEEPALIVE_PROXY_IMAGE:-ghcr.io/xz-dev/ai-sse-keepalive-proxy:09fb8deb7b0f1aa79978ec845ac12e77b828e6fe@sha256:6d3daaf1c23f15595b83c5c67c59985ced207bbfb6f8a49b65a741f47b0949fa}
+    image: ${AI_SSE_KEEPALIVE_PROXY_IMAGE:-ghcr.io/xz-dev/ai-sse-keepalive-proxy:4d5005aaae96549b8023e9f9bd576d76b1743e7f@sha256:9261e47f05b7f8a592a732b04a0fab82397e1d38f9a7983fa27850d38e7efdca}
     pull_policy: build
     user: "65534:65534"
     network_mode: service:ai-sse-keepalive-proxy-netns

@@ -11,15 +11,8 @@ from uuid import UUID
 REQUIRED_FALLBACK_STATUSES = [400, 401, 402, 403, 404]
 # Every routing group shares one retry contract; only strategy/hash_on/targets differ.
 REQUIRED_ROUTING = {"retries": 0, "retry_on_429": True}
-# Every direct model shares one cooldown. trigger_statuses replaces AISIX defaults,
-# so it keeps them and adds CPA's target-local 400/402/403/404.
-REQUIRED_COOLDOWN = {
-    "enabled": True,
-    "default_seconds": 60,
-    "max_seconds": 300,
-    "honor_retry_after": True,
-    "trigger_statuses": [400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504],
-}
+# CPA can identify failed credentials; AISIX only sees the aggregate target.
+REQUIRED_COOLDOWN = {"enabled": False}
 # Per-model overrides would bypass the group contract (target retries win over routing.retries).
 FORBIDDEN_DIRECT_KEYS = ("retries", "timeout", "stream_timeout")
 # The single priority fallback: AISIX resolves exact names, then longer globs, then this row.
@@ -73,8 +66,9 @@ def validate(resources):
                 for key, value in star_row.items():
                     if model.get(key) != value:
                         raise PolicyError(f"fallback model * must declare {key}: {value}")
-            if model.get("cooldown") != REQUIRED_COOLDOWN:
-                raise PolicyError(f"direct model {name} must use the shared cooldown policy")
+            cooldown = model.get("cooldown")
+            if cooldown != REQUIRED_COOLDOWN or cooldown["enabled"] is not False:
+                raise PolicyError(f"direct model {name} must set only cooldown.enabled: false")
             for key in FORBIDDEN_DIRECT_KEYS:
                 if key in model:
                     raise PolicyError(f"direct model {name} must not override {key}")
@@ -311,6 +305,11 @@ def self_test():
         (0, "retry_on_429", False),
         (0, "retry_on_429", None),
         (1, "cooldown", None),
+        (1, "cooldown", {"enabled": True}),
+        (1, "cooldown", {"enabled": 0}),
+        (1, "cooldown", {"enabled": "false"}),
+        (1, "cooldown", {"enabled": False, "trigger_statuses": [429]}),
+        (2, "cooldown", {"enabled": True}),
         (1, "retries", 10),
         (1, "timeout", 15000),
     ):
@@ -327,14 +326,6 @@ def self_test():
             pass
         else:
             raise PolicyError(f"invalid policy self-test was accepted: {key}={value}")
-    candidate = json.loads(json.dumps(valid))
-    candidate["models"][1]["cooldown"]["trigger_statuses"] = [429]
-    try:
-        validate(candidate)
-    except PolicyError:
-        pass
-    else:
-        raise PolicyError("invalid policy self-test was accepted: narrowed trigger_statuses")
     for statuses in (
         None,
         [418],
@@ -397,11 +388,7 @@ def self_test():
     model_name: "*"
     provider_key: cpa-pool
     cooldown:
-      enabled: true
-      default_seconds: 60
-      max_seconds: 300
-      honor_retry_after: true
-      trigger_statuses: [400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504]
+      enabled: false
 """
     with tempfile.NamedTemporaryFile("w", encoding="utf-8") as stream:
         stream.write(block_yaml)

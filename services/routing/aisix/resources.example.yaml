@@ -13,22 +13,15 @@ provider_keys:
 
 models:
   # Keep each direct alias byte-identical to the CPA model name.
-  # Every direct model uses this exact cooldown and sets no retries/timeout overrides.
-  # trigger_statuses replaces AISIX defaults [401, 408, 429, 500, 502, 503, 504];
-  # CPA's target-local 400/402/403/404 (disabled channel, quota, denied, absent model)
-  # are added so a dead target is skipped for the cooldown window instead of re-tried.
-  # AISIX rejects unknown top-level keys, so the block is repeated, not anchored.
+  # CPA manages credential cooldown. AISIX can switch targets within a request
+  # but must not suppress a pooled model on the next request.
   - display_name: provider/concrete-model
     id: d5fa4178-0ff3-5258-847f-2d548e10db05
     provider: openai
     model_name: provider/concrete-model
     provider_key_id: 7ae8ddac-b66f-5f6e-ae9c-7e71958780c9
     cooldown:
-      enabled: true
-      default_seconds: 60
-      max_seconds: 300
-      honor_retry_after: true
-      trigger_statuses: [400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504]
+      enabled: false
 
   - display_name: provider/peer-model
     id: 2c1dc369-9c9c-592d-8c53-9fd4969565e3
@@ -36,11 +29,7 @@ models:
     model_name: provider/peer-model
     provider_key_id: 7ae8ddac-b66f-5f6e-ae9c-7e71958780c9
     cooldown:
-      enabled: true
-      default_seconds: 60
-      max_seconds: 300
-      honor_retry_after: true
-      trigger_statuses: [400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504]
+      enabled: false
 
   # The single priority fallback: an ID with no exact row, route or narrower glob goes to
   # CPA unchanged. The policy check requires exactly this row and forbids routes targeting it.
@@ -50,11 +39,7 @@ models:
     model_name: "*"
     provider_key_id: 7ae8ddac-b66f-5f6e-ae9c-7e71958780c9
     cooldown:
-      enabled: true
-      default_seconds: 60
-      max_seconds: 300
-      honor_retry_after: true
-      trigger_statuses: [400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504]
+      enabled: false
 
   # Every routing group uses one retry contract; only strategy/hash_on/targets differ.
   # retries: 0 fails over immediately (CPA already retries per credential).

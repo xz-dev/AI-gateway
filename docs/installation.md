@@ -63,6 +63,10 @@ cd "$HOME/AI-gateway"
 
    Do not rely on `--wait`: rootless Podman installations without automatic healthcheck scheduling (for example OpenRC) may leave health at `starting`. `./ops/scripts/validate.sh` performs explicit runtime probes instead of relying on engine health timers.
 
+## Before the first live request
+
+Check [account, route and timeout settings](upstream-configuration.md) against the deployed versions. Do not use a public template as the desired configuration of an existing installation. Check the [OpenRC boot prerequisites](gateway-health-and-recovery.md#openrc-boot-with-tailscale-published-docker-ports) before rebooting a host with Tailscale-bound ports. For upgrades, review the [renderer and rollback pitfalls](records/sub2api-first-output-2026-12-23.md) and [stream delivery checks](records/responses-timeouts-2026-12-24.md).
+
 ## Cloudflare Tunnel
 
 Create a Public Hostname in Cloudflare Dashboard with this origin service:
@@ -72,5 +76,7 @@ http://apisix-ingress:9080
 ```
 
 Do not point the Tunnel directly at Sub2API or CPA. Configure a Cache Rule that bypasses cache for the API hostname. Cloudflare-side changes remain operator-owned; this repository stores no account ID, tunnel ID, hostname, or token.
+
+Keep the public WSS listener separate from the tunnel's outbound transport. `auto` can use QUIC over UDP 7844 or fall back to HTTP/2 over TCP 7844. Check the selected protocol and egress policy, not just `/ready`. A WS close alone is not proof of tunnel loss. See the [transport rollout](records/cloudflared-auto-2026-12-24.md).
 
 The Compose service uses Cloudflare's supported `TUNNEL_TOKEN` environment variable. This is portable across Docker Compose implementations and avoids an unreadable UID-mismatched file secret. Docker daemon administrators can inspect container environments, so protect daemon access as root-equivalent. No local `cloudflared` ingress file is needed because hostname routing is managed in Cloudflare Dashboard.

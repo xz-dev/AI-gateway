@@ -1,0 +1,18 @@
+# Responses timeout changes and delivery check — 2026-12-24 UTC
+
+## Activation and recovery
+
+The operator approved immediate interruption, temporary private renderer input and recovery. The controller matched the host's three Compose inputs and both AISIX files. Compose 2.40.3 rendered both versions independently. Only two Sub2API environment fields changed across 50 services. Resolving the service namespace to its live owner ID matched each running Compose hash. The [first rollout](sub2api-first-output-2026-12-23.md) describes the external `env_file` dependency. Its temporary private copy was hash-checked and removed after every use.
+
+- **AISIX:** three samples ten seconds apart: 7/7/7 established data-port sockets. At 02:19:36 the manual window changed only `upstream.stream_timeout_ms` from 300000 to 360000. The protected previous file matched the controller backup. The in-place write preserved the original bind mount, mode and owner. Only AISIX was recreated. By 02:19:54 three listeners were up. Admin GET returned 200, all 75 model rows matched, the mounted configuration matched, and 49 neighbors were unchanged. Restore both copies from the protected pre-window files only after checking for intervening edits; recreate only AISIX and repeat these checks. `deploy-config` does not restore this file.
+- **Sub2API:** preview limited to the two [first-output fields](../upstream-configuration.md#native-first-output-timeout). Samples 8/8/8, no queued bytes. Guarded apply 02:24:09–02:26:03. Container started at 02:25:36. Ordinary 120 → 300 seconds, high/xhigh/max 240 → 360 seconds. Healthy, 49 protected neighbors unchanged. Fresh preview: ready, no config diff, no environment changes. Use the [guarded rollback](../ansible-operations.md#guarded-component-rollout) with a fresh preview, digest and approval; verify 120/240 and unchanged peers. Do not restore unrelated historical Compose files.
+
+Both images were unchanged, no OOMs or restarts. All five source files matched the host at close. Keeper recorded three internal WS 502s during each recreation window; AISIX also recorded three 499s in the Sub2API window. These are not additive client error counts. No CPA, account, retry, client or proxy setting was changed by this rollout.
+
+## Delivery, not just HTTP status
+
+Read-only sample 02:26:00–02:51:50, excluding calls started before the window. Five medium Astra usage rows showed first tokens after 121–156 seconds with output and closely matching Keeper 200/stored completions. They exceeded the previous 120-second limit. No paid test ran.
+
+A different high-effort series illustrates the limit of extending only the server budget. Three `/v1/responses` upgrades lasted 299.764, 299.786 and 299.805 seconds. Keeper observed client-side EOF with no upstream frame. Over the same period, two high-effort calls recorded 228,207 input plus cache-read tokens and first tokens after 317 and 351 seconds. A third hit the new 360-second guard. The upstream attempt windows overlapped by about 23 and 54 seconds. Matching time and size do **not** establish the same session, duplicate billing or successful delivery. Check the client's [Pi timeout and override](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/settings.md#network-and-retries) before retrying.
+
+Sub2API can drain late usage after client cancellation. The deployed HTTP transport uses the positive stream data interval or a 180-second default as a drain budget; an earlier guard can end the call. This is not automatic stream resumption. See the [incident analysis](codex-first-output-research-2026-12-24.md) and [WS boundary](../websocket-termination.md#decision).

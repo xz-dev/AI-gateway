@@ -15,11 +15,7 @@ models:
     provider_key_id: 7ae8ddac-b66f-5f6e-ae9c-7e71958780c9
     # same cooldown block as production resources.example.yaml direct models
     cooldown:
-      enabled: true
-      default_seconds: 60
-      max_seconds: 300
-      honor_retry_after: true
-      trigger_statuses: [400, 401, 402, 403, 404, 408, 429, 500, 502, 503, 504]
+      enabled: false
 api_keys:
   - display_name: sub2api
     id: f6717465-e4f9-5f00-9c1e-fc0c16c51ee6

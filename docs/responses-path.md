@@ -59,7 +59,7 @@ Keeper authenticates before host-wide admission at 64 MiB, reserves overlapping
 disk/memory footprints in a shared ledger, and refuses immediately when space
 is insufficient. Inner hops lease the ticket read-only; keeper alone writes
 the ledger. Anonymous disk spools hold media while in flight; they are not
-request backups. AISIX's upload-inclusive 120000 ms stream timeout is unchanged;
+request backups. AISIX's upload-inclusive stream timeout is [deployment-specific](records/responses-timeouts-2026-12-24.md);
 a cap does not guarantee a WAN upload finishes in that window. See
 [locations, accounting, cleanup and residual checks](records/maintenance-capacity-closeout-2026-11-09.md)
 and the [locked-lease runbook](operations.md#capacity-ledger-and-spool-safety).

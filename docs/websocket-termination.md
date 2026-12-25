@@ -21,6 +21,12 @@ client ─WS/HTTP─► public APISIX ─► keepalive ─► openai-api-cache-k
 | responses-ws-sse-bridge (`UPSTREAM_URL` = Sub2API) | Stateless. Every WS `response.create` becomes `POST /v1/responses` with `stream:true`. Every SSE event becomes one WS frame. Any `previous_response_id` is answered with `previous_response_not_found`. `generate:false` is answered locally. Plain HTTP passes through. | Store anything |
 | Sub2API | Auth, quota, accounts | Handle WebSocket |
 
+## Codex transport and recovery
+
+On CPA `fe7139b`, [`CodexAutoExecutor.ExecuteStream`](https://github.com/xz-dev/CLIProxyAPI/blob/fe7139b/internal/runtime/executor/codex_websockets_executor.go#L92-L103) requires **both** an incoming WebSocket and WS-enabled credentials to select WS. This gateway sends POST. The [HTTP executor](https://github.com/xz-dev/CLIProxyAPI/blob/fe7139b/internal/runtime/executor/codex_executor_stream.go#L86) removes `previous_response_id`. A keeper cache hit can expand a parent plus delta before the bridge; upstream prompt caching is independent of that expansion.
+
+A completed turn can supply context to a later turn. An interrupted SSE turn cannot be resumed here by event number. In an isolated test of this revision, either WS flag value produced one POST. Truncating after one output delta returned an error without a second request; the complete control delivered `response.completed`. Do not replay visible output or tool calls. See [delivery checks](records/responses-timeouts-2026-12-24.md).
+
 ## Why not Sub2API passthrough with the keeper behind it
 
 We tried `Sub2API passthrough → keeper → bridge`. A local test with the real production Sub2API image (`/var/tmp/sub2api-seam-20261022/RESULT.md`, Sub2API source `ab6b00ed`) showed that passthrough is not transparent:
