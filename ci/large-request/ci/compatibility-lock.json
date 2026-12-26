@@ -1,8 +1,8 @@
 {
   "schema": "ai-gateway/compatibility-lock/v1",
-  "generated": "2026-11-28T11:51:53Z",
+  "generated": "2026-12-26T12:34:03Z",
   "source": {
-    "run_id": "20261128T114547Z-3639829",
+    "run_id": "20261226T123206Z-184842",
     "verdict": "pass",
     "rungs": [
       "http-image-1m",
@@ -17,22 +17,22 @@
       "http-tiny-16m"
     ],
     "nightly": false,
-    "manifest_sha256": "6950171a2b57d3fe5502dadfdf4e336fd7e5f171724f8c82166c02a994848885",
-    "summary_sha256": "a9954225d6d621eb924c3baa2d4ce16b89f36871f260ad656377a0dc4be0807e",
-    "harness_git": "477c91765e5c9b64ffbd0e7859e596d55ba56f81"
+    "manifest_sha256": "d4a7239efcee939fffef783970ca2e17bc10d677bab05f4e8f088a81f67b1dfd",
+    "summary_sha256": "03cf8d74c2c1a0e195dfc8ad3ed842ef2cec4aa42915277d6fdf33452801baab",
+    "harness_git": "be597fafc61e0efa103c1c2c8fb2d3283f449102"
   },
   "images": {
     "keeper": "ghcr.io/xz-dev/openai-api-cache-keeper@sha256:ef4dc093e218bed00b5deabff6951e7781f6ce5a57f0c34ee021844ed2d6798b",
     "bridge": "ghcr.io/xz-dev/responses-ws-sse-bridge@sha256:dede337bbe10fc3c79f0c7a7e23d0bbf6f4adf28ba22610fbe0fdefa75ccd411",
-    "sub2api": "ghcr.io/xz-dev/sub2api@sha256:f72ac8544f0be1ed32401a5f34a8d5aeb176c0897e117c733b11eb8812a5d88a",
-    "aisix": "ghcr.io/xz-dev/aisix@sha256:37982376653767936241ce4af3e914fac821533e52fffffaa1ff8fbac2e4f46b",
-    "cpa": "ghcr.io/xz-dev/cli-proxy-api@sha256:88eb8c49ee7710daac1f3e378c67307cc82d0158def53aed6d9fc5612504a2f3",
+    "sub2api": "ghcr.io/xz-dev/sub2api@sha256:98bd9ad87bd9be3eb1672bb2a8320348b578f93aecf8073b005634472e7e0ff7",
+    "aisix": "ghcr.io/xz-dev/aisix@sha256:6a94d3dc3290629a8d5a5fc6baba61a1478544fce9e5f472fa6295b1d43ef5cd",
+    "cpa": "ghcr.io/xz-dev/cli-proxy-api@sha256:8fe61da5e5f2429f5cdac1abe7773829af4027d5e703873913bc1820eff14329",
     "postgres": "docker.io/library/postgres@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71",
-    "redis": "docker.io/library/redis@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483",
+    "redis": "docker.io/library/redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2",
     "mock_base": "docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
   },
   "config_sha256": {
-    "prod:compose.yaml": "9feed8464b67327bb32f0cc6a17fe89c7adeabf4244438057e19f31534679c77",
+    "prod:compose.yaml": "05bf2782ca9ef66ae61a90c2258aaeaf4674a4e60fbc002db2abfbeabdeec634",
     "prod:firewall/config.yaml": "fc2f0c1cc4b833b628855767f426e8d1b33b75506e3240933f4731c2bf52fe82",
     "prod:firewall/apisix.yaml": "564e63e84f8355ac390cbf8caf7e4c843d27bdc0b375626fef06cd0ddcf6c59e",
     "prod:egress/policy.example.json": "96a1d36d946fd9d2b8a168d0f9446e503294297e8aa17e4ceb82ebabb349a0cc",
@@ -46,7 +46,7 @@
     "run:cpa-config.yaml": "b121be26d15830cffadefaf5bae5fef29aa74090aef68e19ea5a84031c34ae21",
     "cfg/cpa-config.yaml": "5fe0f5e155921327f322359f84c97e78468132452d44927f34578cd24b98e519",
     "cfg/aisix-config.yaml": "ea7a7ee3b07f41c0ddd80fbaeb03da62ac65c6cf003cfc9ee81805f685684428",
-    "cfg/aisix-resources.yaml": "eee69ad01536f268cd60a73649cef4667016a9688f64d1f906e1f34613039d94",
+    "cfg/aisix-resources.yaml": "cf8f49d134f48758220a92c68476d83ca686afdb2b29f8b66343fed51da50e3b",
     "harness:rungs.py": "da3fc466c94552063338c048b640235bc9f0f02bb9f8baa33e9c73c5df0fdb16",
     "harness:hlib.py": "e09198247b47ec97412c4b34c4db136400f702e1ae54e01f4da4ec4c3af2f540",
     "harness:s2a_setup.py": "3a965e21d8ca678463e588c39745c0c83f8bd3d25c3b115f7783c0b82c2034a4",
@@ -68,11 +68,11 @@
   },
   "cap_bytes": 268435456,
   "peaks_bytes": {
-    "keeper": 402653184,
-    "bridge": 21458944,
-    "sub2api": 89571328,
-    "aisix": 400015360,
-    "cpa": 393715712
+    "keeper": 402657280,
+    "bridge": 20783104,
+    "sub2api": 106000384,
+    "aisix": 460054528,
+    "cpa": 175681536
   },
   "mem_limits_bytes": {
     "keeper": 402653184,

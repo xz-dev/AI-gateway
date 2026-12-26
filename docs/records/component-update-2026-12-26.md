@@ -1,0 +1,33 @@
+# Production component update — 2026-12-26 UTC
+
+The operator approved serial activation when prepared. Times are controller windows, not measured downtime. Each image-only Ansible transaction protected the other 49 containers, released the writer lock, and passed an immediate no-drift preview and a separate rollback preview. No rollback was applied. Re-preview against current state before any rollback; keep the protected snapshots and old images. No temporary keys or paid inference.
+
+| Service | Previous → running | Apply UTC | Index prefix | Verification |
+|---|---|---|---|---|
+| Tailscale userspace proxy | 1.106.5 → 1.106.6 | 07:46:15–07:53:58 | `b6f00ab1c0a8` | Three idle SOCKS samples; protected state archive; healthy, Running, same online node and exit identities, zero restarts. Docker Hub had no 1.106.7 tag. |
+| Cloudflared | 2026.12.0 → 2026.12.2 | 08:10:21–08:12:10 | `1984c699f486` | Preload SSH timed out; confirmed pull exited, local digest and offline binary version before planning. TCP samples 8/6/6. Recovery probe passed, two QUIC registrations, zero restarts. |
+
+## Provider pair — 08:21:33–08:22:03 UTC
+
+The manual paired window updated tun2proxy 0.8.7 → 0.8.10 (`a32ab3343093`) and zcode-proxy 4.9.1 → 4.9.3 (`0a20b46c0624`). Independent controller and host renders changed only these images. The tunnel binary reported 0.8.10; a network-disabled sidecar using copied state returned authenticated health 200. Established TCP samples: 1/1/2. The writer locked, backed up state, recreated the tunnel first and then its namespace sharer. Both passed image, environment, shared network inode, authenticated health and virtual DNS checks with zero restarts. The other 48 identities stayed unchanged. Baseline and private copies matched, the next component preview showed no drift, and all 50 containers ran with none unhealthy. To revert, verify the grouped backup and current hashes, restore only the prior image selectors under lock, then repeat the same order and checks. Do not overwrite newer credentials.
+
+## Application candidates and activation
+
+- [CPA 8.1.38](https://github.com/xz-dev/CLIProxyAPI/actions/runs/51926740641), source `6c19ca641c`, replaced 8.1.23 at 10:40:57–10:43:27 (`8fe61da5e5f2`). An earlier pull timed out before snapshot or activation. Checked terminal receipt, released lock, unchanged healthy service, live hashes and inventory, then preloaded the same digest, re-planned and retained the normal registry pull and image verification. The quota DB backup used a consistent WAL read transaction and passed SQLite integrity check. The interrupted incremental copy is not a recovery source. Both existing plugin libraries loaded in a network-disabled test using synthetic configuration and returned authenticated model-list readiness. Production mapped the same hashes and registered each once. CPA model IDs went from 875 to 882, none missing.
+- [AISIX 1.15.0](https://github.com/xz-dev/aisix/actions/runs/51927238861), source `e26168b32a`, replaced 1.13.0 at 10:54:09–10:56:10 (`6a94d3dc3290`). Proxy unit tests 1,955/1,955, spool tests 13/13 and upload deadline tests 4/4. The exact image validated 78 live resource entries offline. Recovery probe and catalog relay passed; all 74 model IDs retained.
+- Both transitions passed offline 1 MiB HTTP and WS tests with the unchanged remaining images. The first sandbox launch denied the AISIX user read access to its synthetic fixture. Restored normal read permissions only on the two public test fixtures before rerunning. Each guarded activation preserved 49 neighbors and passed immediate no-drift and rollback previews.
+- Sub2API build 1 was rejected for two frontend advisories. Updated axios and es-toolkit and kept the existing exception policy. The initial push followed the upstream annotated tag due to a global Git setting. Cancelled the unintended Release workflow, removed only that tag with an exact object lease and confirmed no release was published. Later pushes disabled tag following explicitly. Build 2 passed the 10-rung capacity ladder but missed OpenAI audit evidence on early policy returns in two general CI cases. It was not deployed. The corrected candidate passed local unit suites for service, handler, server routes and security audit.
+
+## Final Sub2API activation and acceptance
+
+[Sub2API 0.2.32 r3](https://github.com/xz-dev/sub2api/actions/runs/51944415065), source `5c5204faf1`, replaced 0.2.29 at 12:23:25–12:25:34 (`98bd9ad87bd9`). [Security scan](https://github.com/xz-dev/sub2api/actions/runs/51944415064), frontend, unit and integration tests passed. [General CI](https://github.com/xz-dev/sub2api/actions/runs/51944415077) was not green: six unused findings and one unchecked error; shell job cancelled. Only candidate and CI branches were updated; no main promotion.
+
+The final isolated run `20261226T120930Z-44218` at harness `2a87f378022d` passed all 10 HTTP/WS rungs through 256 MiB, with eight exact image digests and zero restarts. Private compatibility lock SHA-256: `91ce5d5a23c9c1e91431362250c65cf48793db657d423095f5c27c60954d5773`. This is not a 1 GiB test or a paid production inference.
+
+Before activation the PostgreSQL custom dump was mode 0600 and its `pg_restore -l` inventory included groups and migration data. No restore was attempted. TCP samples were 5/6/6. The ledger advanced from 306 to 307; `253_group_image_price_8k.sql` occurred once. The new nullable numeric(20,8) column had no non-null values. Before any downgrade recheck use of 8K pricing; do not drop the column or rewrite the ledger as part of an image rollback. The guarded image rollback preview passed, not an executed rollback.
+
+All 50 containers were running with no unhealthy or OOM-killed states. Each of the seven replacements had zero restarts. Only the three application identities changed after the infrastructure windows. All original CPA and AISIX model IDs remained present. Live source hashes matched the adopted private files and baselines, the final preview required no activation, and the lock was free. No temporary API keys were created. User-visible interruption was not measured.
+
+## Controller compatibility
+
+The first Tailscale rollback preview failed because the verified 21 December APISIX catalog-gzip reload recorded `owner.component` rather than `owner.service`. The isolated controller recognizes only that exact receipt filename and SHA-256, checks the deployment root, and treats it as APISIX. Six rollback selection tests passed; malformed and unrecognized receipts still blocked selection. No host receipt changed. Retain the isolated controller for rollback previews; the ordinary controller still needs this compatibility fix.

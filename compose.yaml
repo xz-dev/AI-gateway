@@ -131,7 +131,7 @@ services:
         ipv4_address: 172.30.63.2
 
   cli-proxy-api:
-    image: ${CLI_PROXY_IMAGE:-ghcr.io/xz-dev/cli-proxy-api@sha256:88eb8c49ee7710daac1f3e378c67307cc82d0158def53aed6d9fc5612504a2f3}
+    image: ${CLI_PROXY_IMAGE:-ghcr.io/xz-dev/cli-proxy-api@sha256:8fe61da5e5f2429f5cdac1abe7773829af4027d5e703873913bc1820eff14329}
     network_mode: service:cpa-netns
     entrypoint: [/bin/bash, -ec]
     command:
@@ -223,7 +223,7 @@ services:
       start_period: 10s
 
   redis:
-    image: ${REDIS_IMAGE:-docker.io/library/redis:8.12.0-alpine3.23@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483}
+    image: ${REDIS_IMAGE:-docker.io/library/redis:8.12.2-alpine3.23@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2}
     restart: unless-stopped
     pids_limit: 64
     mem_limit: 80m
@@ -299,7 +299,7 @@ services:
         ipv4_address: 172.30.60.2
 
   sub2api:
-    image: ${SUB2API_IMAGE:-ghcr.io/xz-dev/sub2api@sha256:f72ac8544f0be1ed32401a5f34a8d5aeb176c0897e117c733b11eb8812a5d88a}
+    image: ${SUB2API_IMAGE:-ghcr.io/xz-dev/sub2api@sha256:98bd9ad87bd9be3eb1672bb2a8320348b578f93aecf8073b005634472e7e0ff7}
     network_mode: service:sub2api-netns
     entrypoint: [/bin/sh, -ec]
     command:
@@ -945,7 +945,7 @@ services:
       aisix-status: {condition: service_started}
 
   aisix:
-    image: ${AISIX_IMAGE:-ghcr.io/xz-dev/aisix@sha256:37982376653767936241ce4af3e914fac821533e52fffffaa1ff8fbac2e4f46b}
+    image: ${AISIX_IMAGE:-ghcr.io/xz-dev/aisix@sha256:6a94d3dc3290629a8d5a5fc6baba61a1478544fce9e5f472fa6295b1d43ef5cd}
     network_mode: service:aisix-netns
     command: ["--config", "/etc/aisix/config.yaml"]
     restart: unless-stopped
@@ -972,7 +972,7 @@ services:
       - ./services/routing/aisix/resources.yaml:/etc/aisix/resources.yaml:ro,Z
 
   cloudflared:
-    image: ${CLOUDFLARED_IMAGE:-docker.io/cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6}
+    image: ${CLOUDFLARED_IMAGE:-docker.io/cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4}
     restart: unless-stopped
     pids_limit: 64
     mem_limit: 96m
