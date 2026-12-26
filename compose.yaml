@@ -790,7 +790,7 @@ services:
   model-catalog:
     build:
       context: ./services/routing/model-catalog
-    image: ${MODEL_CATALOG_IMAGE:-ghcr.io/xz-dev/ai-gateway-model-catalog:v1.4.1-66e36e3@sha256:03b5e4e37e2ce79b947787905737f79f68227236cb2b28e47227dbcc2233ef48}
+    image: ${MODEL_CATALOG_IMAGE:-ghcr.io/xz-dev/ai-gateway-model-catalog:v1.4.2-1bfe19f@sha256:5bc3aa2d06cf1242986938424c6e2996188e3d5e712ca678ead69ca16c8c7c41}
     pull_policy: missing
     network_mode: service:model-catalog-netns
     restart: unless-stopped

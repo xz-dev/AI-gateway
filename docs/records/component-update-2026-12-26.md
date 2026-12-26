@@ -28,6 +28,12 @@ Before activation the PostgreSQL custom dump was mode 0600 and its `pg_restore -
 
 All 50 containers were running with no unhealthy or OOM-killed states. Each of the seven replacements had zero restarts. Only the three application identities changed after the infrastructure windows. All original CPA and AISIX model IDs remained present. Live source hashes matched the adopted private files and baselines, the final preview required no activation, and the lock was free. No temporary API keys were created. User-visible interruption was not measured.
 
+## Follow-up: model-catalog security update — 14:20:57–14:23:15 UTC
+
+After correcting YAML indentation in the three publishers, [the catalog workflow](https://github.com/xz-dev/AI-gateway/actions/runs/51956100686) published `v1.4.2-1bfe19f` from `1bfe19f` with minimatch 11.0.27. The guarded rollout replaced only `v1.4.1-66e36e3` with the verified `5bc3aa2d06cf` image after three idle TCP samples. The other 49 identities stayed unchanged. Both catalog views had the same 540 IDs before and after; Astra retained 500000/500000. Offline and live configuration and Lua digests matched. Readiness, no-drift and rollback previews passed, with zero restarts. Keep the previous image and snapshot for separately reviewed rollback. Client interruption was not measured; no temporary key or paid inference was used.
+
+The model-sync lockfile moved cookie to 0.18.3, but the production build does not enable it. Source, Dockerfile, Cargo.toml and the resolved normal/build dependency tree matched the running revision `66e36e3`; the worker was not restarted. The historical AISIX and Squid publishers were not dispatched.
+
 ## Controller compatibility
 
 The first Tailscale rollback preview failed because the verified 21 December APISIX catalog-gzip reload recorded `owner.component` rather than `owner.service`. The isolated controller recognizes only that exact receipt filename and SHA-256, checks the deployment root, and treats it as APISIX. Six rollback selection tests passed; malformed and unrecognized receipts still blocked selection. No host receipt changed. Retain the isolated controller for rollback previews; the ordinary controller still needs this compatibility fix.
