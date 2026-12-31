@@ -51,9 +51,9 @@ class Toolchain(unittest.TestCase):
         doc = next(iter(json.loads(result.stdout).values()))["doc"]
         self.assertTrue(doc["filename"].startswith(str(ANSIBLE / "collections") + "/"), doc["filename"])
         manifest = json.loads((ANSIBLE / "collections/ansible_collections/community/docker/MANIFEST.json").read_text())
-        self.assertEqual(manifest["collection_info"]["version"], "5.4.0")
+        self.assertEqual(manifest["collection_info"]["version"], "5.4.2")
         pins = yaml.safe_load((ANSIBLE / "requirements.yml").read_text())["collections"]
-        self.assertIn({"name": "community.docker", "version": "5.4.0"}, pins)
+        self.assertIn({"name": "community.docker", "version": "5.4.2"}, pins)
 
     def test_example_inventory_uses_test_net_only(self):
         result = run(["ansible-inventory", "-i", "inventories/example", "--list"])
