@@ -16,6 +16,8 @@ export interface Published {
   readonly generation: number;
   readonly path: string;
   readonly size: number;
+  /** SHA-256 of the exact published bytes. Generation alone is not a validator. */
+  readonly validator: string;
   /** Epoch ms of the build that wrote the file. */
   readonly stored: number;
   /** Small per-body metadata (the table summary); never a body. */
@@ -29,6 +31,8 @@ export interface Lease {
   readonly path: string;
   readonly size: number;
   readonly generation: number;
+  /** Validator of the leased file, not of a later replacement. */
+  readonly validator: string;
   readonly meta?: unknown;
   release(): void;
 }
@@ -95,7 +99,8 @@ export class OutputStore {
       await unlink(path).catch(() => undefined);
       return false;
     }
-    this.#index.set(key, { key, generation, path, size: payload.length, stored, meta, lastRead: old?.lastRead ?? stored, readers: 0, retired: false });
+    const validator = createHash("sha256").update(payload).digest("hex");
+    this.#index.set(key, { key, generation, path, size: payload.length, validator, stored, meta, lastRead: old?.lastRead ?? stored, readers: 0, retired: false });
     if (old) this.#retire(old);
     this.#evict(key);
     return true;
@@ -117,6 +122,7 @@ export class OutputStore {
       path: entry.path,
       size: entry.size,
       generation: entry.generation,
+      validator: entry.validator,
       meta: entry.meta,
       release: () => {
         if (released) return;

@@ -26,7 +26,7 @@ async function http(t: { after(fn: () => unknown): void }, options: Partial<Harn
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (path: string, init?: RequestInit) => {
     const res = await fetch(base + path, init);
-    return { status: res.status, type: res.headers.get("content-type") ?? "", text: await res.text() };
+    return { status: res.status, type: res.headers.get("content-type") ?? "", etag: res.headers.get("etag"), text: await res.text() };
   };
   return { h, call, base };
 }
@@ -48,6 +48,55 @@ test("routes: readiness, catalogs, routing-index removal and method rules", asyn
   const before = h.fake.calls.length;
   assert.equal((await call("/models-table/refresh")).status, 405, "GET never starts refresh work");
   assert.equal(h.fake.calls.length, before);
+});
+
+test("versioned conditional GET validates the current file and releases every lease", async (t) => {
+  const { h, call } = await http(t);
+  const path = "/v1/models?client_version=1";
+  const first = await call(path);
+  assert.equal(first.etag, `"${createHash("sha256").update(first.text).digest("hex")}"`);
+  const conditional = { headers: { "If-None-Match": first.etag! } };
+  const entry = h.service.outputs.get("codex:1")!;
+  const hits = await Promise.all(Array.from({ length: 4 }, () => call(path, conditional)));
+  for (const hit of hits) {
+    assert.equal(hit.status, 304);
+    assert.equal(hit.etag, first.etag);
+    assert.equal(hit.text.length, 0);
+  }
+  assert.equal(entry.readers, 0);
+  const plain = await call("/v1/models", conditional);
+  assert.equal(plain.status, 200);
+  assert.equal(plain.etag, null);
+  const next = first.text.replace('"context_window":1000', '"context_window":2000');
+  assert.notEqual(next, first.text);
+  await h.service.outputs.publish(entry.key, entry.generation, next, entry.stored);
+  const changed = await call(path, conditional);
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.etag, first.etag);
+  assert.equal(changed.text, next);
+  h.fake.native = JSON.stringify({ models: [native("codex/b")] });
+  await h.owner.refresh({ bypass: true });
+  const revised = await call(path, { headers: { "If-None-Match": changed.etag! } });
+  assert.equal(revised.status, 200);
+  assert.deepEqual(JSON.parse(revised.text).models.map((row: Row) => row.slug), ["codex/b"]);
+  h.fake.nativeStatus = 500;
+  await h.owner.refresh({ bypass: true });
+  const unavailable = await call(path, { headers: { "If-None-Match": revised.etag! } });
+  assert.equal(unavailable.status, 502);
+  assert.equal(unavailable.etag, null);
+});
+
+test("a versioned request cannot use the previous lease after a new authority build fails", async (t) => {
+  const { h, call } = await http(t);
+  const path = "/v1/models?client_version=1";
+  const first = await call(path);
+  h.fake.native = JSON.stringify({ models: [native("codex/b")] });
+  await h.owner.refresh({ bypass: true });
+  h.service.outputs.publish = async () => { throw new Error("fixture write failed"); };
+  const response = await call(path, { headers: { "If-None-Match": first.etag ?? '"old"' } });
+  assert.equal(response.status, 502);
+  assert.equal(response.etag, null);
+  assert.equal(h.service.outputs.get("codex:1")!.readers, 0);
 });
 
 test("models table: loading page, background refresh, POST result and coalesced manual refreshes", async (t) => {
