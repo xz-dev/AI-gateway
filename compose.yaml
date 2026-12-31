@@ -131,7 +131,7 @@ services:
         ipv4_address: 172.30.63.2
 
   cli-proxy-api:
-    image: ${CLI_PROXY_IMAGE:-ghcr.io/xz-dev/cli-proxy-api@sha256:61403f54cc3fd779bbee2d99bf290d9f2f78aefe0f22af7f3cdc5fbe191915b4}
+    image: ${CLI_PROXY_IMAGE:-ghcr.io/xz-dev/cli-proxy-api@sha256:8fe61da5e5f2429f5cdac1abe7773829af4027d5e703873913bc1820eff14329}
     network_mode: service:cpa-netns
     entrypoint: [/bin/bash, -ec]
     command:
@@ -223,7 +223,7 @@ services:
       start_period: 10s
 
   redis:
-    image: ${REDIS_IMAGE:-docker.io/library/redis:8.12.2-alpine3.23@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2}
+    image: ${REDIS_IMAGE:-docker.io/library/redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2}
     restart: unless-stopped
     pids_limit: 64
     mem_limit: 80m
@@ -299,7 +299,7 @@ services:
         ipv4_address: 172.30.60.2
 
   sub2api:
-    image: ${SUB2API_IMAGE:-ghcr.io/xz-dev/sub2api@sha256:1caa73214db24b8952b3325539779f58eb717448d5bb0dfe0933062e60396362}
+    image: ${SUB2API_IMAGE:-ghcr.io/xz-dev/sub2api@sha256:98bd9ad87bd9be3eb1672bb2a8320348b578f93aecf8073b005634472e7e0ff7}
     network_mode: service:sub2api-netns
     entrypoint: [/bin/sh, -ec]
     command:
@@ -700,7 +700,7 @@ services:
   # Shared cache owner before the bridge; it does not select CPA/AISIX models.
   openai-api-cache-keeper:
     # Published runtime pin; local submodule builds are development-only.
-    image: ${OPENAI_API_CACHE_KEEPER_IMAGE:-ghcr.io/xz-dev/openai-api-cache-keeper@sha256:e548a6ab0186354f6e598a2298e83d4bed36249841fefcb883702c67c91166bd}
+    image: ${OPENAI_API_CACHE_KEEPER_IMAGE:-ghcr.io/xz-dev/openai-api-cache-keeper@sha256:ef4dc093e218bed00b5deabff6951e7781f6ce5a57f0c34ee021844ed2d6798b}
     user: "65534:65534"
     network_mode: service:ai-sse-keepalive-proxy-netns
     restart: unless-stopped
