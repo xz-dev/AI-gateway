@@ -123,9 +123,9 @@ accumulated body bytes are checked against the inventory cap as pages arrive.
 An empty upstream inventory is an error (`empty upstream inventory`), never an empty
 write: the tool must not interpret "upstream returned nothing" as "remove everything".
 
-HTTP status from the upstream is classified, never logged verbatim:
-`upstream rejected credentials` (401/403), `upstream rate limited` (429),
-`upstream request failed` (anything else, including a missing status).
+The sync worker records only a fixed status class, not the raw status field,
+headers or body. Missing and invalid statuses are distinct from HTTP failures.
+These labels do not change retries or authorize a write after a failed page.
 
 ## Filtering and canonical comparison
 
@@ -277,7 +277,11 @@ upstream data.
 | `missing request body` / `unsupported operation` | transport | internal misuse; not reachable from the policy |
 | `upstream rejected credentials` | inventory | upstream status 401 or 403 |
 | `upstream rate limited` | inventory | upstream status 429 |
-| `upstream request failed` | inventory | any other upstream status, including missing |
+| `upstream redirect` | inventory | 3xx |
+| `upstream client error` | inventory | other 4xx |
+| `upstream server error` | inventory | 5xx |
+| `upstream status missing` | inventory | no `status_code` field |
+| `upstream status invalid` | inventory | non-integer or outside 200–599 |
 | `channel worker failed` | round | a worker thread panicked |
 | `invalid configuration` / `cannot read configuration` | startup | policy not parseable or not readable |
 | `invalid refresh interval` | startup | `interval_seconds` zero or overflowing |

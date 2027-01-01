@@ -296,14 +296,18 @@ fn inventory(
             request["proxy_url"] = json!(proxy);
         }
         let response = cpa.request("POST", "api-call", Some(&request), INVENTORY_LIMIT)?;
-        let status = response["status_code"].as_u64();
-        if !status.is_some_and(|s| (200..300).contains(&s)) {
-            // Operators need the class, not the body: credential vs quota vs other.
-            return Err(match status {
-                Some(401 | 403) => "upstream rejected credentials",
-                Some(429) => "upstream rate limited",
-                _ => "upstream request failed",
-            });
+        // Keep diagnostic labels independent of response text and arbitrary status values.
+        let status = response
+            .get("status_code")
+            .ok_or("upstream status missing")?;
+        match status.as_u64() {
+            Some(200..=299) => {}
+            Some(401 | 403) => return Err("upstream rejected credentials"),
+            Some(429) => return Err("upstream rate limited"),
+            Some(300..=399) => return Err("upstream redirect"),
+            Some(400..=499) => return Err("upstream client error"),
+            Some(500..=599) => return Err("upstream server error"),
+            _ => return Err("upstream status invalid"),
         }
         let body = nonempty(&response["body"])?;
         total_bytes += body.len() as u64;

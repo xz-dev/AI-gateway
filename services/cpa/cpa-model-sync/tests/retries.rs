@@ -10,8 +10,8 @@ use tiny_http::{Response, Server};
 fn retry_and_confirmation_budgets_are_not_nested() {
     for (mode, expected, posts, writes, reads) in [
         ("fetch-fourth", Ok(Outcome::Updated), 4, 1, 2),
-        ("fetch-exhausted", Err("upstream request failed"), 4, 0, 1),
-        ("page-exhausted", Err("upstream request failed"), 8, 0, 1),
+        ("fetch-exhausted", Err("upstream server error"), 4, 0, 1),
+        ("page-exhausted", Err("upstream server error"), 8, 0, 1),
         ("current-unreadable", Err("CPA request failed"), 1, 0, 5),
         ("write-fourth", Ok(Outcome::Updated), 1, 4, 5),
         ("write-exhausted", Ok(Outcome::Unconfirmed), 1, 4, 5),

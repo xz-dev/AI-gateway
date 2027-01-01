@@ -24,7 +24,7 @@ fn complete_inventory_and_filter_contracts() {
     let policy: Value = serde_json::from_str(include_str!("../config.example.json")).unwrap();
     let nim: Filter = serde_json::from_value(policy["channels"]["nim"].clone()).unwrap();
     let shuai: Filter = serde_json::from_value(policy["channels"]["shuaiapi"].clone()).unwrap();
-    let cases = vec![
+    let mut cases = vec![
         Case {
             name: "deployed NIM selection", kind: "openai-compatibility",
             pages: vec![page(json!({"data":[
@@ -86,7 +86,7 @@ fn complete_inventory_and_filter_contracts() {
             ],
             include: vec![],
             exclude: vec![],
-            expected: Err("upstream request failed"),
+            expected: Err("upstream server error"),
         },
         Case {
             name: "rejected credentials", kind: "openai-compatibility",
@@ -168,6 +168,51 @@ fn complete_inventory_and_filter_contracts() {
             expected: Ok(vec!["A"]),
         },
     ];
+    for (name, response, reason) in [
+        ("missing status", json!({}), "upstream status missing"),
+        (
+            "invalid status",
+            json!({"status_code":"private-detail"}),
+            "upstream status invalid",
+        ),
+        (
+            "out of range",
+            json!({"status_code":600}),
+            "upstream status invalid",
+        ),
+        (
+            "interim status",
+            json!({"status_code":101}),
+            "upstream status invalid",
+        ),
+        ("redirect", json!({"status_code":307}), "upstream redirect"),
+        (
+            "forbidden",
+            json!({"status_code":403}),
+            "upstream rejected credentials",
+        ),
+        (
+            "other client error",
+            json!({"status_code":404}),
+            "upstream client error",
+        ),
+        (
+            "server error",
+            json!({"status_code":502}),
+            "upstream server error",
+        ),
+    ] {
+        let mut response = response;
+        response["body"] = json!("private response must not appear in diagnostics");
+        cases.push(Case {
+            name,
+            kind: "openai-compatibility",
+            pages: vec![response],
+            include: vec![],
+            exclude: vec![],
+            expected: Err(reason),
+        });
+    }
     for case in cases {
         let server = Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.server_addr());
