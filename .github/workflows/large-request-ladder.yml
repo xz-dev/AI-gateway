@@ -30,9 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
-          go-version-file: ci/large-request/wsclient/go.mod
+          # setup-go v7 uses GOTOOLCHAIN=local; mock requires the newer Go version.
+          go-version-file: ci/large-request/mock/go.mod
+          cache-dependency-path: ci/large-request/*/go.mod
 
       - name: Install podman-compose and validation tools
         run: |
