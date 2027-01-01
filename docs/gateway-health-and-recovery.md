@@ -6,6 +6,18 @@ Health has three separate meanings:
 - **Dependency readiness:** required upstream components respond. A readiness failure does not authorize restarting every downstream proxy.
 - **Request success:** a real user request completes, including its terminal stream event. Local health and HTTP 200 alone do not prove this.
 
+## OpenRC boot with Tailscale-published Docker ports
+
+On a dedicated gateway host, Docker can auto-restore containers before the Compose service starts. Ordering only Compose after Tailscale cannot protect those port bindings. If `tailscale wait --help` is supported and `tailscale` is enabled in the default runlevel, install `ops/scripts/host/openrc/ai-gateway-tailnet` as `/etc/init.d/ai-gateway-tailnet` (0755). Set `AI_GATEWAY_DIR` in its OpenRC conf.d file if the deploy root differs from the default. Preserve existing dependencies and append `rc_need="${rc_need} ai-gateway-tailnet"` once to `/etc/conf.d/docker`. Run `rc-update -u` and check the dependency order: Tailscale, address check, Docker, gateway. Do not apply this daemon-wide dependency to shared hosts without approval.
+
+The check waits up to 180 seconds and requires the configured `TAILSCALE_IP` on `tailscale0`. On failure Docker stays down at boot. Restore Tailscale and check the address before starting Docker and `ai-gateway` through OpenRC. This does not continuously monitor the address or heal missing endpoints on already running containers. See the [incident record](records/gateway-ingress-2026-12-17.md).
+
+### Incomplete Compose startup
+
+If the normal OpenRC `ai-gateway start` attempts fail, the same start request makes up to five more attempts, waiting 60 seconds before each. During these attempts Compose waits for running or healthy services, without building, pulling or recreating containers. Each command has a 180-second limit. A busy rollout lock or a component maintenance lock cancels the extra attempts. After exhaustion, OpenRC reports failure; inspect `docker compose ps -a` and the failed dependency before retrying `rc-service ai-gateway start`.
+
+This applies only to a requested start, not to `stop`, `reload`, a failed Tailscale prerequisite or the application recovery loop. Test the retry and lock paths with `sh ops/scripts/host/openrc/test-start.sh`.
+
 ## Responses timeouts and abnormal closes
 
 1. Record the local time with zone, client version, endpoint path, model, effort, first visible event, terminal status and a redacted attempt ID. Never collect prompts or tokens. Subtract elapsed time to compare starts, not just failure times. A body size or truncated session prefix does not identify a session.

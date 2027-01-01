@@ -1,0 +1,13 @@
+# Responses missing-terminal clusters — 2026-12-28 UTC
+
+A stream ending before `response.completed` is distinct from Pi's `stopReason=length` warning and the [CPA replacement transport errors](cpa-data-url-2026-12-28.md). The reported screenshot has no timestamp or unique correlation evidence.
+
+The exploratory sample compared 120-second windows centered at 05:54:25 through 09:54:25 UTC, one per hour, with the equal-length preceding and following windows. Keeper showed 19 timeout 502 signatures in 172 status-bearing lines versus 1 in 392 controls. All five target windows had errors. These centers were chosen after observing the first and last clusters. They do not establish a schedule.
+
+A separate CPA application-log sample covered all 1,740 minute buckets from Dec 27 00:00 through Dec 28 04:59 UTC. At minutes 53 and 54 combined, 17 of 45 upstream EOF records (13 of 27 unexpected EOFs) occurred against 1,942 of 60,490 Responses POST lines. These are exposure proxies, not distinct requests. Minute 00 also had 13 EOF records, 12 in one cluster. The concentration shifted from about :53:33–58 to :54:12–34. Two more unexpected EOFs occurred at 10:54:34 UTC, over 28 minutes after CPA restarted. Neither an exact hourly job nor the initiating peer is confirmed.
+
+In both `6c19ca64` and `ee7ceb82`, `internal/runtime/executor/codex_executor_stream.go` can turn a read failure after output without a terminal into `newCodexIncompleteStreamError()`. CPA classifies this as 408; its Responses stream mapper emits `request_timeout`. Keeper can preserve the code while reporting 502. This does not prove a timer expired. The reviewed default HTTP transport uses a fresh connection per round trip. No active-stream teardown at a fixed wall-clock minute was identified in the reviewed refresh or idle-pool paths.
+
+The six five-second windows centered on the observed EOF clusters contained 38 CONNECT log completions, versus 43 in 90 control seconds. All 738 CONNECT entries in the 24 surrounding minute buckets were 200. The 09:54 egress 502 was not a CONNECT status. No target second showed multiple destinations. These observations do not identify the closing peer: CONNECT success only establishes tunnel setup. The logs lack durations. Docker returned no retained lifecycle records even for the known 10:26 CPA replacement, so historical restarts cannot be excluded from this evidence.
+
+Do not turn missing terminals into successful responses, extend timeouts based on the code alone, or automatically replay partial output. Aggregate observations do not attribute an individual user's failure.
