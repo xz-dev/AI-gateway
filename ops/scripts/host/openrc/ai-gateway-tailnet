@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# Docker restores published ports before the Compose service runs.
+description="Wait for the gateway's Tailscale address before Docker starts"
+: ${AI_GATEWAY_DIR:=/root/AI-gateway}
+
+depend() {
+	after tailscale
+}
+
+start() {
+	local ip
+	ip=$(sed -n 's/^TAILSCALE_IP=//p' "$AI_GATEWAY_DIR/.env" | tail -n 1)
+	[ -n "$ip" ] || { eerror "TAILSCALE_IP missing in .env"; return 1; }
+	ebegin "Waiting for the configured gateway Tailscale address"
+	tailscale wait --timeout=180s &&
+		ip -4 -o addr show dev tailscale0 | awk -v want="$ip/32" '$4 == want {found=1} END {exit !found}'
+	eend $?
+}

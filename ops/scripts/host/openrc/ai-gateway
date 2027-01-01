@@ -2,8 +2,8 @@
 # AI Gateway Compose stack (OpenRC port of the former systemd ai-gateway.service).
 
 description="AI Gateway Compose stack"
-: ${AI_GATEWAY_DIR:=/root/AI-gateway}
-: ${AI_GATEWAY_START_ATTEMPTS:=3}
+: "${AI_GATEWAY_DIR:=/root/AI-gateway}"
+: "${AI_GATEWAY_START_ATTEMPTS:=3}"
 
 depend() {
 	# Ordering only: package-update restarts of docker/tailscale must not
@@ -37,12 +37,32 @@ start_pre() {
 	return 1
 }
 
+# Only finish a requested start. The recovery guard must respect operator stops.
+_finish_start() (
+	cd "$AI_GATEWAY_DIR" || exit 1
+	for n in 1 2 3 4 5; do
+		ewarn "Compose startup incomplete; retry $n/5 in 60s without recreating containers"
+		sleep 60
+		exec 9>>.config-rollout.lock
+		if ! flock -n 9 || [ -e .ai-ops-state/front-component.lock ]; then
+			eerror "Maintenance lock held or unavailable; cancelling startup retries"
+			exit 1
+		fi
+		timeout 180 docker compose up -d --no-build --pull never --no-recreate --wait --wait-timeout 150 && exit 0
+		exec 9>&-
+	done
+	exit 1
+)
+
 start() {
 	ebegin "Starting AI Gateway stack"
 	local n=1
 	while :; do
 		(cd "$AI_GATEWAY_DIR" && timeout 180 docker compose up -d --no-build) && break
-		[ "$n" -ge "$AI_GATEWAY_START_ATTEMPTS" ] && { eend 1; return 1; }
+		if [ "$n" -ge "$AI_GATEWAY_START_ATTEMPTS" ]; then
+			_finish_start || { eend 1; return 1; }
+			break
+		fi
 		n=$((n + 1))
 		ewarn "compose up failed; retry $n/$AI_GATEWAY_START_ATTEMPTS in 20s"
 		sleep 20
