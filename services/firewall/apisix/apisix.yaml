@@ -118,6 +118,7 @@ routes:
   - id: ai-api-models-intersect
     uris:
       - /v1/models
+      - /models
     methods:
       - GET
     priority: 200
@@ -138,7 +139,11 @@ routes:
         functions:
           - >-
             return function(_, ctx)
-              local status, body, headers = require("model_list_intersection").run(_, ctx)
+              local catalog = require("model_list_intersection")
+              if ngx.var.uri == "/models" then
+                return catalog.list(_, ctx, true)
+              end
+              local status, body, headers = catalog.run(_, ctx)
               if status then
                 return status, body, headers
               end

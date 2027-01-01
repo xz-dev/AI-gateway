@@ -13,9 +13,13 @@ The client SHALL make a compatible validated model list available without waitin
 - **AND** offline initialization sends no catalog request
 
 #### Scenario: Scope changes
-- **WHEN** a different endpoint, credential, account, client version or incompatible local metadata configuration is selected
+- **WHEN** a different endpoint, credential, account, wire `client_version` or incompatible local metadata configuration is selected
 - **THEN** the client does not present another scope's list or send its validator
 - **AND** a missing or unverifiable binding requires a fresh compatible result
+
+#### Scenario: Compatible Pi builds
+- **WHEN** only the numeric xz build and commit suffix of the same Pi release change
+- **THEN** the request and the snapshot use the same release version and the eligible snapshot remains usable
 
 #### Scenario: Cold load fails
 - **WHEN** a network-enabled load has no usable snapshot and the gateway fails
@@ -78,17 +82,21 @@ For `GET /v1/models` with nonempty `client_version`, the gateway SHALL validate 
 - **AND** when only the optimization cache is full, evicted or unavailable, ordinary authorized delivery still works within existing limits
 
 ### Requirement: HTTP content negotiation preserves representation semantics
-The versioned catalog SHALL support transparent gzip for eligible JSON bodies and identity for clients that require it. The gateway SHALL keep responses private, preserve `Vary` selectors including `Authorization` and `Accept-Encoding`, and apply conditional requests to the final representation.
+The versioned catalog SHALL support transparent Brotli and gzip for eligible JSON bodies and identity for clients that require it. The gateway SHALL keep responses private, preserve `Vary` selectors including `Authorization` and `Accept-Encoding`, and apply conditional requests to the final representation.
 
 #### Scenario: Negotiated delivery and explicit refusal
-- **WHEN** one client accepts gzip, another requires identity and another explicitly refuses gzip
-- **THEN** the eligible gzip response decodes to exactly the identity JSON and no client receives a refused or double-applied encoding
+- **WHEN** clients explicitly accept Brotli or gzip, require identity or refuse an encoding at quality zero
+- **THEN** each eligible encoded response decodes to exactly the identity JSON and no client receives a refused or double-applied encoding
 - **AND** different encoded bytes never share the same strong validator
 
 #### Scenario: Conditional precedence
 - **WHEN** `If-Match` fails and `If-None-Match` would otherwise match
 - **THEN** the gateway returns 412 rather than 304
 - **AND** a GET with a matching `If-None-Match` and no failing precondition returns an empty 304 with the applicable validator and variation metadata
+
+#### Scenario: Versioned root alias
+- **WHEN** `GET /models` carries a nonempty `client_version`
+- **THEN** it negotiates Brotli, gzip, identity and validators but retains the ordered Sub2API result without a second catalog lookup
 
 #### Scenario: Unrelated routes
 - **WHEN** a client requests the plain model list, a diagnostic refresh or an inference stream

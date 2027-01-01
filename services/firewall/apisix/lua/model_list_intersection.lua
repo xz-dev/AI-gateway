@@ -504,14 +504,29 @@ local function merge_vary(value, negotiate)
     return table_concat(merged, ", ")
 end
 
--- gzip 过滤器在 Lua 之后才弱化 200 的标签，304 没有正文，不会经过该步骤。
-local function accepts_gzip(header)
+-- 只在版本目录上使用镜像自带的编码器，不覆盖 APISIX 的全局插件列表。
+local has_brotli, brotli = pcall(require, "brotli")
+local function catalog_encoding(header, size)
+    local q = { br = 0, gzip = 0, identity = 0 }
     for token in string_gmatch(string_lower(header or ""), "[^,]+") do
-        if string_match(token, "^%s*gzip%s*$") then return true end
-        local q = string_match(token, "^%s*gzip%s*;%s*q%s*=%s*([%d.]+)%s*$")
-        if q and (tonumber(q) or 0) > 0 then return true end
+        local name, params = string_match(token, "^%s*([%a]+)%s*(.-)%s*$")
+        if q[name] then
+            local weight = params == "" and 1 or tonumber(string_match(params, "^;%s*q%s*=%s*([%d.]+)$") or "")
+            q[name] = weight and weight <= 1 and weight or 0
+        end
     end
-    return false
+    -- 限制同步压缩的内存和单 worker 占用，超限沿用 gzip 或原文。
+    if has_brotli and size <= 8 * 1024 * 1024 and q.br > 0 and q.br >= q.gzip and q.br >= q.identity then
+        return "br"
+    end
+    if q.gzip > 0 then
+        if q.gzip >= q.identity then return "gzip" end
+        ngx.req.clear_header("Accept-Encoding") -- 不让下游 gzip 过滤器覆盖首选的 identity。
+    end
+end
+
+local function compress_catalog(body)
+    return brotli.compressor:new({ quality = 6, lgwin = 22 }):compress_full(body)
 end
 
 local function identity_etag(body)
@@ -521,7 +536,8 @@ end
 local function final_response(response, body, etag)
     local negotiate = etag ~= nil
     etag = etag or identity_etag(body)
-    if negotiate and accepts_gzip(ngx.var.http_accept_encoding) then
+    local encoding = negotiate and catalog_encoding(ngx.var.http_accept_encoding, #body)
+    if encoding then
         etag = "W/" .. etag
     end
     apply_upstream_headers(response.headers)
@@ -539,6 +555,14 @@ local function final_response(response, body, etag)
         return 304, ""
     end
 
+    if encoding == "br" then
+        local ok, encoded = pcall(compress_catalog, body)
+        if ok then
+            ngx.header["Content-Encoding"] = "br"
+            return response.status, encoded
+        end
+        core.log.warn("catalog Brotli encoding failed; using HTTP fallback")
+    end
     return response.status, body
 end
 
@@ -555,7 +579,7 @@ function _M.admit(_, ctx)
     end
 end
 
-function _M.list(_, ctx)
+function _M.list(_, ctx, negotiate)
     local status, body, headers = _M.admit(_, ctx)
     if status then
         return status, body, headers
@@ -573,7 +597,7 @@ function _M.list(_, ctx)
             ordered, order_err = rewrite_catalog(document, basic.body)
         end
         if ordered then
-            return final_response(basic, ordered)
+            return final_response(basic, ordered, negotiate and identity_etag(ordered) or nil)
         end
         core.log.warn("model-list ordering skipped: ", tostring(decode_err or order_err))
     end

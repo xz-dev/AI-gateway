@@ -24,4 +24,4 @@ None. Preserve the public plain list, catalog authority and ordering, sidecar re
 
 This project owns front APISIX, the model-catalog publication boundary and integration verification. The companion `openai-api-pi-extension` needs separately scoped work for client caching and diagnostics. Reuse established HTTP and Pi facilities without a new cache service or Pi fork release.
 
-No inference routing changes, global timeout increases, new credential access, passive observation window or production rollout. This change is independent of Responses history checkpoints and interrupted-generation recovery.
+The approved regression rollout covers Brotli negotiation on both versioned paths, root-alias gzip and the companion's compatible build scope and diagnostics. No inference routing changes, global timeout increases, new credential access or passive observation window. This change is independent of Responses history checkpoints and interrupted-generation recovery.

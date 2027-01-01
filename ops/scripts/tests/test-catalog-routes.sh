@@ -46,7 +46,7 @@ def handler(name):
         def reply(self):
             if self.path == "/__hits":
                 body = json.dumps(hits).encode()
-            elif name in ("sub2api", "source") and self.path.startswith("/v1/models"):
+            elif name in ("sub2api", "source") and self.path.partition("?")[0] in ("/v1/models", "/models"):
                 hits[name] += 1
                 if name == "sub2api":
                     mode = self.headers.get("Authorization")
@@ -298,7 +298,13 @@ run_plane() {
     -v "$work/$probe:/probe.py:ro" "$python_image" python3 /probe.py "$@"
   if [ "$name" = apisix ]; then
     "${RUNTIME[@]}" run --rm --network "container:$plane" \
-      -v "$root/ops/scripts/tests/catalog_wire.py:/wire.py:ro" "$python_image" python3 /wire.py
+      -v "$work:/wire" -v "$root/ops/scripts/tests/catalog_wire.py:/wire.py:ro" "$python_image" python3 /wire.py
+    "${RUNTIME[@]}" run --rm --network none --entrypoint sh -v "$work:/wire:ro" "$apisix_image" -ec '
+      for route in root v1; do
+        brotli -dc "/wire/$route.br" | cmp - "/wire/$route.json"
+      done
+      echo "PASS both versioned catalogs: Brotli decoded equality"
+    '
   fi
   remove_plane
 }
