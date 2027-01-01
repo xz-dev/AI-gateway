@@ -1,3 +1,7 @@
+## Evidence review — 2026-12-25
+
+The [deployment record](../../../docs/records/responses-neutral-keepalive-deployment-2026-11-17.md) confirms the bounded observation portion of 5.4 (37 snapshots with coverage gaps), not a correlated successful Bot turn spanning a heartbeat. The later [offline regression](../../../docs/records/responses-keepalive-offline-2026-12-25.md) checks the Python SDK and Pi loopback. It does not substitute for deployed Codex/Hermes checks (3.2), a public delayed-first-event canary (5.3) or real Bot acceptance (5.4). Leave those three open.
+
 ## 1. Lock the baseline and add failing regressions
 
 - [x] 1.1 Start an isolated proxy repair branch from the verified production `5ff3e338` maintenance line, preserving the deployed transparent-WebSocket-write fixes; verify the exact source ancestry, live-image delta, and publication workflow before making changes, rather than starting from the older gateway gitlink.

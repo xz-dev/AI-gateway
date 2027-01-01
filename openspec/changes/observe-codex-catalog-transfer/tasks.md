@@ -1,3 +1,7 @@
+## Evidence review — 2026-12-25
+
+The [preflight](../../../docs/records/codex-catalog-transfer-2026-11-20.md) and [runbook](../../../docs/records/codex-catalog-observation-runbook.md) establish preparation only. No activation receipt, observation coverage or closeout was verified for 2.1–3.2. The [catalog gzip rollout](../../../docs/records/front-catalog-gzip-2026-12-21.md) is a separate mitigation. Decide whether the observation is still needed before requesting a window; do not start logging for this review.
+
 ## 1. Build the bounded observer
 
 - [x] 1.1 Implement the temporary local receiver with private permissions, a strict event schema, bounded storage and explicit coverage/fault reporting. Do not persist datagrams or forward them to the host journal.

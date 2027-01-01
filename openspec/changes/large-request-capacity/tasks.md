@@ -1,3 +1,19 @@
+## Evidence review — 2026-12-25
+
+Read the November reconciliation below as a dated deployment record, not a current pin list. An open box means the **whole** acceptance criterion is not established; it does not mean no code exists.
+
+| Tasks | Disposition |
+| --- | --- |
+| 0.1, 0.3–0.5 | Partial or unverified. The generator, mock, WS client and ladder live under `ci/large-request/`. This does not prove the specified baseline runner, full resource parity or aggregate inline-size survey. |
+| 1.1–1.3, 2.1–2.2, 3.1–3.4 | Keeper and bridge capacity images shipped. Per-hop filesystem, red-test, refusal and memory evidence is incomplete. The public APISIX template is not proof of the private stack. The corrected header-only 413 has no successful production replay. |
+| 4.1–4.4 | The compatibility lock and deployment accounting cover part of the contract. The complete shared corpus, per-hop reuse, route ceilings and egress measurement are not established. |
+| 4.5 | Not delivered as specified: increasing the upload-inclusive stream timeout is not the proposed timer-start change. See [timeout record](../../../docs/records/responses-timeouts-2026-12-24.md). |
+| 5.1–5.4, 6.1–6.3, 7.1–7.5 including 7.3a | CPA, AISIX and Sub2API fork images and named-error tests exist. Missing evidence includes upstream disposition, all-route allocation properties, per-executor parity and the exact M2 resource gate. See [error and ladder checks](../../../docs/records/chat-capacity-errors-pin-2026-11-09.md). |
+| 8.1–8.2 | Default HTTP/WS ladder and scheduled 1 GiB workflow exist. A green default ladder or candidate artifact alone does not verify every fault rung, nightly resource gate and release-lock condition. |
+| 9.1, 9.2, 9.5 | Public-template mounts and validation remain incomplete. Operational rollout is documented, not unconditional 245 MB admission, realistic 8 MiB production success or the full post-rollout exposure audit. Do not repeat a production probe for checklist cleanup. |
+
+The December proxy loopback above 8 MiB tested heartbeat eligibility, not full-chain 256 MiB acceptance. Keep this change open.
+
 ## Reconciliation status — 2026-11-09
 
 The [final deployment and cleanup record](../../../docs/records/maintenance-capacity-closeout-2026-11-09.md)
@@ -46,7 +62,8 @@ Milestones 0–2 end in local and CI acceptance only. No artifact deploys to pro
   - `harness.py` (cgroup `memory.peak`, `memory.stat` anon and file pages, and the time at each hop).
 
   Copy only these files, never `logs/` or transcripts, and keep only loopback addresses and fake keys. **Verify:** `check-tracked-inventory.py` passes, a grep finds no private address, hostname or key, and the generator asserts that the 245 MB, 256 MiB and 1 GiB image-heavy rungs carry less than 8 MiB inline.
-- [ ] 0.2 Reconcile the tracked CPA pin with production using the final published lock (`4835aa6c189f…`); the earlier `v8.0.51-pr7134-1a196bd` target is superseded. **Verify:** `validate.sh .env.example` passes, and the tracked pin equals the running image.
+- [x] 0.2 Reconcile the tracked CPA pin with production using the final published lock (`4835aa6c189f…`); the earlier `v8.0.51-pr7134-1a196bd` target is superseded. **Verify:** `validate.sh .env.example` passes, and the tracked pin equals the running image.
+  - Historical gate: `c7d21b7` reconciled the template. The [November closeout](../../../docs/records/maintenance-capacity-closeout-2026-11-09.md) records the deployed `4835aa6c189f` pin and successful validator. Later upgrades supersede the pin; do not restore it.
 - [ ] 0.3 Add a compose capacity project for the full chain with production `mem_limit`s, no swap, Squid in front of the mock, and spool and ledger volumes on a size-limited loop-mounted ext4 filesystem. Run it under a parent cgroup whose `memory.max` is the production RAM, and add the CI-only meminfo source (design D10); the production validator rejects that variable. Post the Sub2API compliance acknowledgment automatically in this project only. **Verify:** a validator fails if the acknowledgment appears in production compose, Ansible or private-config templates.
 - [x] 0.0 Local Milestone 0 measurement of today's unpatched hops (memory and disk multiples, overlap, upload time), with a fresh container per request and the mock upstream only. Result: design Context "Milestone 0 measurement"; runner `run-m0.sh`.
 - [ ] 0.4 Promote the Milestone 0 runner `run-m0.sh` (with its `gen_m0.py`, `hops.py`, `m0.py`, `overlap.py`, `upload.py` and `summarize.py`, no `logs/` or `raw/`) into `ops/scripts/capacity/` as the red-baseline deliverable, and extend it into the ladder runner with the exact image-heavy and text-heavy rungs and the pass criteria of design D10. **Verify:** on today's production pins, record the red baseline before any patch, with the entry point of each expectation (design D10):

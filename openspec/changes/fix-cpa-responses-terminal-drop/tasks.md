@@ -13,7 +13,7 @@
 ## 3. Upstream
 
 - [x] 3.1 After operator review, open issue #7579 and PR #7580 (`upstream/fix-responses-sse-data-only-event`, based on `dev`) on `router-for-me/CLIProxyAPI`.
-- [ ] 3.2 Upstream closed #7579 as NOT_PLANNED (the provider's frame is non-standard). The operator kept PR #7580 open with the refinement and a reply. Until upstream merges an equivalent change, or the `xl` provider switches to SSE comment keepalives, the fork carries the patch; drop it on a later rebase only after one of those happens.
+- [ ] 3.2 Keep the fork fix until an equivalent upstream change is verified or the `xl` provider switches to SSE comment keepalives. Only then consider dropping it on rebase. Issue #7579 was closed as NOT_PLANNED. [PR #7580](https://github.com/router-for-me/CLIProxyAPI/pull/7580) was closed without merge on 2026-11-26; the closing review cited an unresolved partial event-name comparison. Neither removal condition is confirmed as of 2026-12-25. This is a maintenance decision, not an outstanding initial deployment.
 
 ## 4. Review refinement (2026-11-16)
 
