@@ -223,7 +223,7 @@ services:
       start_period: 10s
 
   redis:
-    image: ${REDIS_IMAGE:-docker.io/library/redis:8.12.2-alpine3.23@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2}
+    image: ${REDIS_IMAGE:-docker.io/library/redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2}
     restart: unless-stopped
     pids_limit: 64
     mem_limit: 80m
@@ -543,7 +543,7 @@ services:
   ai-sse-keepalive-proxy:
     build:
       context: ./services/middleware/ai-sse-keepalive-proxy
-    image: ${AI_SSE_KEEPALIVE_PROXY_IMAGE:-ghcr.io/xz-dev/ai-sse-keepalive-proxy:4d5005aaae96549b8023e9f9bd576d76b1743e7f@sha256:9261e47f05b7f8a592a732b04a0fab82397e1d38f9a7983fa27850d38e7efdca}
+    image: ${AI_SSE_KEEPALIVE_PROXY_IMAGE:-ghcr.io/xz-dev/ai-sse-keepalive-proxy:6124a150844435bca3a3be81de610cd456eab275@sha256:352a1bd00a112fc59d1a23d438b70c73d824c746ee56248481b6118cfdca775d}
     pull_policy: build
     user: "65534:65534"
     network_mode: service:ai-sse-keepalive-proxy-netns
@@ -765,7 +765,7 @@ services:
   cpa-model-sync:
     build:
       context: ./services/cpa/cpa-model-sync
-    image: ${CPA_MODEL_SYNC_IMAGE:-cpa-model-sync:v0.1.4}
+    image: ${CPA_MODEL_SYNC_IMAGE:-cpa-model-sync:v0.1.5}
     user: "65534:65534"
     restart: unless-stopped
     read_only: true
@@ -790,7 +790,7 @@ services:
   model-catalog:
     build:
       context: ./services/routing/model-catalog
-    image: ${MODEL_CATALOG_IMAGE:-ghcr.io/xz-dev/ai-gateway-model-catalog:v1.4.2-1bfe19f@sha256:5bc3aa2d06cf1242986938424c6e2996188e3d5e712ca678ead69ca16c8c7c41}
+    image: ${MODEL_CATALOG_IMAGE:-ghcr.io/xz-dev/ai-gateway-model-catalog:v1.4.3-4208f0b@sha256:8e86a842aca7f0a03fbdac1d63c618f8abfda3b202e4b8c5eb6274b550e54832}
     pull_policy: missing
     network_mode: service:model-catalog-netns
     restart: unless-stopped

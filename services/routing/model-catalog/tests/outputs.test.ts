@@ -44,6 +44,31 @@ test("store: tmp+rename publication, private files, leased files outlive replace
   assert.equal((await readdir(dir)).length, 1);
 });
 
+test("store: validator follows the leased bytes, including a same-generation replacement", async () => {
+  const store = await OutputStore.open(join(await tempDir(), "out"), PINNED_KEYS);
+  assert.equal(await store.publish("codex:1", 3, "alpha", 1), true);
+  const first = store.lease("codex:1", 2)!;
+  assert.equal(store.get("codex:1")!.validator, first.validator);
+  assert.equal(await readFile(first.path, "utf8"), "alpha");
+  assert.equal("body" in store.get("codex:1")!, false);
+
+  assert.equal(await store.publish("codex:1", 3, "alpha", 3), true);
+  assert.equal(store.lease("codex:1", 4)!.validator, first.validator, "unchanged bytes keep the validator");
+
+  assert.equal(await store.publish("codex:1", 3, "beta", 5), true);
+  const replaced = store.lease("codex:1", 6)!;
+  assert.notEqual(replaced.validator, first.validator);
+  assert.equal(replaced.generation, 3);
+  assert.equal(await readFile(replaced.path, "utf8"), "beta");
+  assert.equal(await readFile(first.path, "utf8"), "alpha", "the earlier lease still names its own file");
+
+  assert.equal(await store.publish("codex:1", 2, "late", 7), false);
+  assert.equal(store.get("codex:1")!.validator, replaced.validator);
+  assert.equal(store.lease("missing", 8), undefined);
+  first.release();
+  replaced.release();
+});
+
 test("store: bounded entries evict the least recently read, never pinned keys; older generations retire", async () => {
   const store = await OutputStore.open(join(await tempDir(), "out"), PINNED_KEYS);
   await store.publish("standard", 1, "s", 0);

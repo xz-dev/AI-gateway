@@ -10,7 +10,7 @@ ops/ansible/
 ├── ansible.cfg            inventory = private-config/inventories/production/hosts.yml, collections_path = ./collections
 ├── .ansible-lint          profile: production
 ├── requirements.txt       ansible-core, ansible-lint (pip)
-├── requirements.yml       community.docker 5.4.0 + community.library_inventory_filtering_v1 1.1.5
+├── requirements.yml       community.docker 5.4.2 + community.library_inventory_filtering_v1 1.1.5
 ├── collections/           (gitignored) installed from requirements.yml
 ├── inventories/example/   hosts.yml, group_vars/gateway.yml (every operator knob), host_vars/example.yml
 ├── playbooks/             deploy.yml rollback.yml deploy-config.yml rollback-config.yml recovery.yml unlock.yml
@@ -32,7 +32,7 @@ ops/ansible/
 
 User-specific host bindings belong in private `compose.override.yaml`: add `ports` to the existing host namespace owner, rather than starting an untracked relay container. For example, an additional `${TAILSCALE_IP}:9080:9080` publication on `apisix-host-netns` preserves the front-door policy and namespace isolation. Port publications are Compose structure changes: review the rendered effective diff and use a scoped manual window for the owner and all its namespace sharers; the component image/environment scope gate must not be bypassed.
 
-Setup on a controller (task-scoped, nothing system-wide):
+Setup on a controller with Python 3.13 or later (task-scoped, nothing system-wide):
 
 ```bash
 cd ops/ansible

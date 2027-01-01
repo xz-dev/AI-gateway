@@ -51,7 +51,25 @@ export function handler(service: CatalogService, log: Logger) {
         case "/v1/models": {
           if (method !== "GET") return send(res, errorReply(405, "method_not_allowed", "GET only"));
           const signal = clientSignal(req, res);
-          return send(res, await service.catalog(url.searchParams.get("client_version") ?? "", signal));
+          const version = url.searchParams.get("client_version") ?? "";
+          const reply = await service.catalog(version, signal);
+          if (version && reply.status === 200 && reply.file) {
+            // A failed rebuild can leave a previous file on disk. It cannot validate new membership.
+            const authority = service.ready();
+            if (!authority.ready || reply.file.generation !== authority.generation) {
+              reply.file.release();
+              return send(res, errorReply(502, "catalog_not_ready", "Current catalog unavailable"));
+            }
+            const tag = `"${reply.file.validator}"`;
+            res.setHeader("ETag", tag);
+            // The front sends only the single validator from its pinned source entry.
+            if (req.headers["if-none-match"] === tag) {
+              reply.file.release();
+              res.writeHead(304).end();
+              return;
+            }
+          }
+          return send(res, reply);
         }
         case "/models-table":
           if (method !== "GET") return send(res, errorReply(405, "method_not_allowed", "GET only"));

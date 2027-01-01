@@ -60,8 +60,8 @@ def committed_specs() -> dict:
 def main() -> int:
     collections = os.environ.get("AI_OPS_REAL_COLLECTIONS", str(ROOT / "ops/ansible/collections"))
     version = installed_version(collections)
-    if version != "5.4.0":
-        print(f"community.docker {version} installed; the shims track the pinned 5.4.0", file=sys.stderr)
+    if version != "5.4.2":
+        print(f"community.docker {version} installed; the shims track the pinned 5.4.2", file=sys.stderr)
         return 1
     real = real_specs(collections)
     if "--write" in sys.argv:
