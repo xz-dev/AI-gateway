@@ -22,7 +22,7 @@
 - [x] 3.5 Run plain-list, diagnostic refresh and inference controls. Verify no change to their status, ordering, compression, streaming or timeout behavior.
 
 - [x] 3.6 Verify negotiated gzip on versioned `/models`, including the original Sub2API-only response, conditional requests, denial and plain controls.
-- [ ] 3.7 Verify Brotli on both versioned paths, including weights, refusal, decoded equality, conditional responses, gzip fallback and isolation.
+- [x] 3.7 Verify Brotli on both versioned paths, including weights, refusal, decoded equality, conditional responses, gzip fallback and isolation.
 
 ## 4. Verify diagnostics, latency and rollback
 
