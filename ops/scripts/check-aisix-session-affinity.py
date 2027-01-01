@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+from copy import deepcopy
 from pathlib import Path
 
 AFFINITY_FORWARD_HEADERS = ["session_id"]
@@ -117,6 +118,59 @@ def validate_candidate(baseline, candidate, affinity_routes, ordered_routes):
     return len(affinity_routes)
 
 
+def validate_eries_retirement(baseline, candidate, names):
+    count = validate(baseline)
+    expected = json.loads(json.dumps(baseline))
+    models = expected["models"]
+    by_name = {}
+    for model in models:
+        name = model.get("display_name") if isinstance(model, dict) else None
+        if not isinstance(name, str) or not name or name in by_name:
+            raise PolicyError("retirement requires unique model names")
+        by_name[name] = model
+    routes = route_map(expected)
+    hashed = {name for name, route in routes.items() if route.get("strategy") == "consistent_hash"}
+    if len(names) != count or set(names) != hashed:
+        raise PolicyError("name every existing hash route exactly once for retirement")
+
+    removed = set()
+    for name in names:
+        route = routes[name]
+        targets = route["targets"]
+        if len(targets) != 2 or not all(isinstance(t, dict) for t in targets):
+            raise PolicyError("retirement requires exactly two targets")
+        primary = targets[0].get("model")
+        secondary = f"eries/{name}"
+        if (
+            not isinstance(primary, str)
+            or primary.startswith("eries/")
+            or targets[1].get("model") != secondary
+        ):
+            raise PolicyError("only the matching eries secondary can retire")
+        for target in (primary, secondary):
+            row = by_name.get(target, {})
+            if "routing" in row or row.get("model_name") != target:
+                raise PolicyError("retirement requires matching direct models")
+        if any(
+            type(route.get(k)) is not int or route[k] != 0 for k in ("retries", "max_fallbacks")
+        ):
+            raise PolicyError("retirement requires zero retries and fallbacks")
+        targets.pop()
+        del route["hash_on"]
+        route["strategy"] = "failover"
+        removed.add(secondary)
+
+    for route in routes.values():
+        for target in route.get("targets", []):
+            if not isinstance(target, dict) or target.get("model") in removed:
+                raise PolicyError("cannot retire a shared target")
+    expected["models"] = [m for m in models if m["display_name"] not in removed]
+    # Python equality alone treats False and 0 as identical.
+    if json.dumps(expected, sort_keys=True) != json.dumps(candidate, sort_keys=True):
+        raise PolicyError("candidate differs from exact eries retirement")
+    return count
+
+
 def self_test():
     valid = {
         "provider_keys": [
@@ -172,6 +226,65 @@ def self_test():
             continue
         raise PolicyError("invalid affinity policy self-test was accepted")
 
+    retirement = deepcopy(valid)
+    route = retirement["models"][0]["routing"]
+    route.update(retries=0, max_fallbacks=0)
+    route["targets"][1]["model"] = "eries/dynamic"
+    for name in ("a", "b", "eries/dynamic"):
+        retirement["models"].append({"display_name": name, "model_name": name})
+    retired = deepcopy(retirement)
+    retired["models"].pop()
+    route = retired["models"][0]["routing"]
+    route.update(strategy="failover", targets=[{"model": "a"}])
+    del route["hash_on"]
+    validate_eries_retirement(retirement, retired, ["dynamic"])
+
+    def reject(before, after, names):
+        try:
+            validate_eries_retirement(before, after, names)
+        except PolicyError:
+            return
+        raise PolicyError("invalid retirement was accepted")
+
+    for names in ([], ["ordered"], ["dynamic", "dynamic"]):
+        reject(retirement, retired, names)
+    for change in ("prefix", "shared", "primary", "extra", "forwarding"):
+        before = deepcopy(retirement)
+        after = deepcopy(retired)
+        targets = before["models"][0]["routing"]["targets"]
+        if change == "prefix":
+            targets[1]["model"] = "b"
+        elif change == "shared":
+            for document in (before, after):
+                document["models"][1]["routing"]["targets"].append(targets[1])
+        elif change == "primary":
+            targets.reverse()
+        elif change == "extra":
+            targets.append({"model": "b"})
+        else:
+            for document in (before, after):
+                document["provider_keys"][0]["request"]["forward_client_headers"] = []
+        reject(before, after, ["dynamic"])
+    for change in (
+        {"retries": False},
+        {"max_fallbacks": 1},
+        {"hash_on": AFFINITY_HASH_ON},
+        {"targets": [{"model": "b"}]},
+    ):
+        after = deepcopy(retired)
+        after["models"][0]["routing"].update(change)
+        reject(retirement, after, ["dynamic"])
+    after = deepcopy(retired)
+    after["provider_keys"][0]["request"]["forward_client_headers"] = []
+    reject(retirement, after, ["dynamic"])
+    reject(retirement, retirement, ["dynamic"])
+    try:
+        validate(retired)
+    except PolicyError:
+        pass
+    else:
+        raise PolicyError("default validation accepted no hash routes")
+
     baseline = json.loads(json.dumps(valid))
     baseline["models"][0]["routing"].pop("hash_on")
     baseline["models"][0]["routing"]["strategy"] = "round_robin"
@@ -195,8 +308,21 @@ def main():
     parser.add_argument("--candidate", type=Path)
     parser.add_argument("--affinity-route", action="append", default=[])
     parser.add_argument("--ordered-route", action="append", default=[])
+    parser.add_argument("--retire-eries-route", action="append", default=[], metavar="ALIAS")
     args = parser.parse_args()
     try:
+        if args.retire_eries_route:
+            if not args.baseline or not args.candidate or args.affinity_route or args.ordered_route:
+                raise PolicyError(
+                    "retirement requires only --baseline, --candidate and --retire-eries-route"
+                )
+            count = validate_eries_retirement(
+                load_resources(args.baseline),
+                load_resources(args.candidate),
+                args.retire_eries_route,
+            )
+            print(f"aisix_eries_retirement=valid routes={count}")
+            return
         if args.self_test:
             self_test()
             print("aisix_session_affinity_self_test=passed")
