@@ -296,15 +296,21 @@ def mock_records(rec, since):
     return out
 
 
-def residual_files():
+def residual_files(strict=False):
     """Regular files left in spool dirs (anonymous spools must leave none) and tickets in the ledger."""
     out = {}
+    complete = True
     for d in ["keeper-store", "bridge-spool", "sub2api-spool", "aisix-spool", "cpa-spool", "ledger"]:
         r = sh("podman", "unshare", "find", FS + "/" + d, "-type", "f", "-not", "-name", "*.db", "-not", "-name", "*.lock")
+        if strict:
+            r.check_returncode()
+        if r.returncode:
+            complete = False
         files = [x for x in r.stdout.split() if x]
         if files:
             out[d] = files[:5]
-    return out
+    # Keep any observed leaks, but only a complete inspection can certify an empty inventory.
+    return out if complete or out else None
 
 
 def hop_pid(hop):

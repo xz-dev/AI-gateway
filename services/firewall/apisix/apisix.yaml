@@ -128,6 +128,11 @@ routes:
     upstream_id: sub2api
     plugin_config_id: apisix-native-upstream-404
     plugins:
+      gzip:
+        types: [application/json]
+        min_length: 1
+        comp_level: 6
+        vary: false  # The intersection handler merges Vary on 200, 304 and 412.
       serverless-pre-function:
         phase: rewrite
         functions:

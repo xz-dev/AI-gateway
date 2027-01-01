@@ -37,7 +37,7 @@ if [ "${NIGHTLY:-0}" = 1 ]; then
   avail=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)
   disk=$(df -Pk "$FS" | awk 'NR==2{print $4}')
   echo "nightly precheck: MemAvailable=${avail} MiB; ledger free=${disk} KiB"
-  [ "$avail" -ge 1216 ] && [ "$disk" -ge 8388608 ] || { echo "NIGHTLY needs >=1216 MiB MemAvailable and >=8 GiB ledger free"; exit 3; }
+  [ "$avail" -ge 1216 ] && [ "$disk" -ge 12582912 ] || { echo "NIGHTLY needs >=1216 MiB MemAvailable and >=12 GiB ledger free"; exit 3; }
 fi
 # Reject tags and placeholder digests before any container is started.
 envs=$(python3 - "$LOCK" <<'EOF'

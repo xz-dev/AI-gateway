@@ -2,13 +2,13 @@
 """manifest -> lock emitter (task 8.2): write compatibility-lock.json from a finished ladder run.
 
 usage: lock_from_manifest.py RUN_DIR [OUT]      (OUT default RUN_DIR/compatibility-lock.json)
-Reads RUN_DIR/manifest.json (manifest.py), RUN_DIR/summary.json (ci/verdict.py) and RUN_DIR/results.jsonl.
-A red run publishes no lock: exit 1 and nothing written unless summary.json says verdict "pass".
+Reads manifest.json, summary.json, results.jsonl and restarts.json from RUN_DIR.
+A red or partial run publishes no lock: exit 1 unless every required rung passed.
 Exit 2 when a hop has no image digest, or runs a plain base image with a mounted binary (gate 7.5 style runs):
 such a run names no component image, so it cannot enter a lock."""
 import hashlib, json, os, sys, time
+from verdict import DEFAULT_INPUT_BYTES, MIB, NIGHTLY_INPUT_BYTES, check
 
-MIB = 1 << 20
 HOP_KEYS = {"keeper": "keeper", "bridge": "bridge", "sub2api": "sub2api", "aisix": "aisix", "cpa": "cpa",
             "pg": "postgres", "redis": "redis", "mock": "mock_base",
             "firewall": "firewall", "apisix-models": "apisix-models", "squid": "squid"}
@@ -36,6 +36,26 @@ def repo(ref):
     return name.rsplit(":", 1)[0] if ":" in last[-1] else name
 
 
+def recorded_zero(value):
+    return type(value) is int and value == 0
+
+
+def complete_sample(hop, sample):
+    if not isinstance(sample, dict):
+        return False
+    peak, events = sample.get("peak_rung"), sample.get("events_delta")
+    if type(peak) is not int or peak < 0 or not isinstance(events, dict) or not recorded_zero(events.get("oom_kill")):
+        return False
+    if hop in ("keeper", "aisix") and sample.get("stat_max") is not None:
+        stat = sample["stat_max"]
+        if not isinstance(stat, dict):
+            return False
+        criterion = stat.get("keeper_criterion")
+        if criterion is not None and (type(criterion) is not int or criterion < 0):
+            return False
+    return True
+
+
 def main():
     run = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(run, "compatibility-lock.json")
@@ -43,10 +63,25 @@ def main():
     if summary.get("verdict") != "pass":
         print(f"verdict {summary.get('verdict')!r}: red run, no lock written", file=sys.stderr)
         return 1
+    nightly = summary.get("nightly")
+    # Explicit ladder arguments select diagnostics, not the minimum coverage for a lock.
+    required = NIGHTLY_INPUT_BYTES if nightly else DEFAULT_INPUT_BYTES
+    rows = summary.get("rungs") or []
+    names = [r["rung"] for r in rows if r.get("pass") is True]
+    missing = set(required).difference(names)
+    if missing or len(names) != len(rows):
+        print(f"no lock: failed or missing ladder rungs {sorted(missing)}", file=sys.stderr)
+        return 1
     man = json.load(open(os.path.join(run, "manifest.json")))
+    flags = man.get("flags") or {}
+    cap = (1024 if nightly else 256) * MIB
+    if (type(nightly) is not bool or nightly != (flags.get("NIGHTLY") == "1")
+            or flags.get("CAP_BYTES") != str(cap) or summary.get("cap_bytes") != cap):
+        print("no lock: inconsistent ladder mode or cap", file=sys.stderr)
+        return 1
     cons, images, errs = man.get("containers") or {}, {}, []
     for c, key in HOP_KEYS.items():
-        if c in ("firewall", "apisix-models", "squid") and not summary.get("nightly"):
+        if c in ("firewall", "apisix-models", "squid") and not nightly:
             continue
         x = cons.get(c)
         if not x:
@@ -60,26 +95,55 @@ def main():
     if errs:
         print("no lock: " + "; ".join(errs), file=sys.stderr)
         return 2
-    peaks = {}
+    # A green summary may predate a replaced or incomplete results file.
+    limits = {h: int(cons[h]["memory.max"]) for h in COMPONENTS + ("pg", "redis")
+              if h in cons and str(cons[h].get("memory.max", "")).isdigit()}
+    containers = {c for c, key in HOP_KEYS.items() if key in images}
+    components = containers.intersection(COMPONENTS)
+    for h in components:
+        if limits.get(h, 0) <= 0:
+            print(f"no lock: missing or invalid memory.max for {h}", file=sys.stderr)
+            return 1
+    rp = os.path.join(run, "restarts.json")
+    if not os.path.isfile(rp):
+        print("no lock: missing restarts.json", file=sys.stderr)
+        return 1
+    restarts = json.load(open(rp))
+    if not isinstance(restarts, dict) or not all(recorded_zero(restarts.get(c)) for c in containers):
+        print("no lock: missing or nonzero restart count", file=sys.stderr)
+        return 1
+    peaks, measured = {}, []
     for line in open(os.path.join(run, "results.jsonl")):
         row = json.loads(line)
+        name, result = row.get("rung"), row.get("result")
+        if name in required:
+            mem = row.get("mem")
+            if (row.get("ticket_released") is not True or row.get("residual_files") != {}
+                    or not isinstance(mem, dict) or not all(complete_sample(h, mem.get(h)) for h in components)):
+                print(f"no lock: incomplete cleanup or memory evidence for {name}", file=sys.stderr)
+                return 1
+        if not isinstance(result, dict) or check(row, limits, restarts, flags=flags):
+            print(f"no lock: missing or failed result for {name}", file=sys.stderr)
+            return 1
+        measured.append(name)
         for h, v in (row.get("mem") or {}).items():
             if not h.startswith("_") and h in COMPONENTS + ("pg", "redis") and isinstance(v, dict):
                 p = v.get("peak_rung")
                 if p is not None:
                     peaks[h] = max(peaks.get(h, 0), p)
-    limits = {h: int(cons[h]["memory.max"]) for h in COMPONENTS + ("pg", "redis")
-              if h in cons and str(cons[h].get("memory.max", "")).isdigit()}
+    if measured != names:
+        print("no lock: ladder results do not match the summary", file=sys.stderr)
+        return 1
     lock = {"schema": "ai-gateway/compatibility-lock/v1",
             "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "source": {"run_id": summary.get("run_id") or os.path.basename(os.path.normpath(run)), "verdict": "pass",
-                       "rungs": [r["rung"] for r in summary.get("rungs", [])], "nightly": bool(summary.get("nightly")),
+                       "rungs": names, "nightly": nightly,
                        "manifest_sha256": sha(os.path.join(run, "manifest.json")),
                        "summary_sha256": sha(os.path.join(run, "summary.json")),
                        "harness_git": (man.get("harness") or {}).get("git")},
             "images": images,
             "config_sha256": {k: v for k, v in (man.get("file_sha256") or {}).items() if v},
-            "cap_bytes": int(summary.get("cap_bytes") or 256 * MIB),
+            "cap_bytes": cap,
             "peaks_bytes": peaks, "mem_limits_bytes": limits, "footprint": FOOTPRINT,
             "inline_limits_bytes": INLINE, "fallback_limits_bytes": FALLBACK}
     try:

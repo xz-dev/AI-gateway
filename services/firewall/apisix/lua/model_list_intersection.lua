@@ -29,6 +29,8 @@ local ORIGINAL_UPSTREAM_PORT = 9080
 local BASIC_MAX_BYTES = 64 * 1024 * 1024
 local ORIGINAL_MAX_BYTES = 64 * 1024 * 1024
 local FINAL_MAX_BYTES = 64 * 1024 * 1024
+local INTERSECTION_CACHE_ENTRIES = 32
+local INTERSECTION_CACHE_BYTES = 8 * 1024 * 1024
 local CONNECT_TIMEOUT_MS = 3000
 local SEND_TIMEOUT_MS = 5000
 local READ_TIMEOUT_MS = 60000
@@ -177,6 +179,15 @@ local function fetch(host, port, path, query, max_bytes, headers)
         httpc:close()
         return nil, "failed requesting upstream: " .. tostring(request_err)
     end
+    if response.status == 401 and host == BASIC_UPSTREAM_HOST and port == BASIC_UPSTREAM_PORT then
+        -- 鉴权拒绝不透传正文；即使没有 Content-Length，也不能把断开误报为 502。
+        httpc:close()
+        return { status = 401, headers = {}, body = "" }
+    end
+    if response.status == 304 then
+        httpc:set_keepalive(KEEPALIVE_TIMEOUT_MS, KEEPALIVE_POOL_SIZE)
+        return { status = 304, headers = response.headers, body = "" }
+    end
 
     local body, body_err = read_body(httpc, response, max_bytes)
     if not body then
@@ -232,23 +243,6 @@ local function model_id(item, id_field)
         return nil, "model entry has conflicting " .. alternate_field
     end
     return id
-end
-
-local function allowed_ids(document)
-    local source, err = catalog(document)
-    if not source then
-        return nil, err
-    end
-
-    local allowed = {}
-    for _, item in ipairs(source.items) do
-        local id, id_err = model_id(item, source.id_field)
-        if not id then
-            return nil, id_err
-        end
-        allowed[id] = true
-    end
-    return allowed
 end
 
 -- 输入已由 JSON decoder 验证；这里只定位原文边界，不把元数据数字转回 Lua 数值。
@@ -307,7 +301,7 @@ local function object_fields(body, start)
     end
 end
 
-local function catalog_records(document, raw)
+local function catalog_records(document, raw, ids_only)
     local source, err = catalog(document)
     if not source then
         return nil, err
@@ -342,8 +336,12 @@ local function catalog_records(document, raw)
                 seen[key] = true
             end
         end
-        table_insert(records, {id = id, fragment = raw:sub(pos, finish - 1),
-            bare = not id:find("/", 1, true), index = #records + 1})
+        if ids_only then
+            records[id] = true
+        else
+            table_insert(records, {id = id, fragment = raw:sub(pos, finish - 1),
+                bare = not id:find("/", 1, true), index = #records + 1})
+        end
         pos = skip_space(raw, finish)
         if raw:sub(pos, pos) == "," then
             pos = skip_space(raw, pos + 1)
@@ -469,14 +467,14 @@ local function etag_matches(header, etag, weak)
         if weak then
             value = string_match(value, "^[Ww]/(.*)$") or value
         end
-        if value == expected then
+        if value == expected and (weak or not string_match(value, "^[Ww]/")) then
             return true
         end
     end
     return false
 end
 
-local function merge_vary(value)
+local function merge_vary(value, negotiate)
     local values = type(value) == "table" and value or {value}
     local merged = {}
     local seen = {}
@@ -500,17 +498,38 @@ local function merge_vary(value)
     if not seen.authorization then
         table_insert(merged, "Authorization")
     end
+    if negotiate and not seen["accept-encoding"] then
+        table_insert(merged, "Accept-Encoding")
+    end
     return table_concat(merged, ", ")
 end
 
-local function final_response(response, body)
-    local etag = '"apisix-' .. ngx.md5(body) .. '"'
+-- gzip 过滤器在 Lua 之后才弱化 200 的标签，304 没有正文，不会经过该步骤。
+local function accepts_gzip(header)
+    for token in string_gmatch(string_lower(header or ""), "[^,]+") do
+        if string_match(token, "^%s*gzip%s*$") then return true end
+        local q = string_match(token, "^%s*gzip%s*;%s*q%s*=%s*([%d.]+)%s*$")
+        if q and (tonumber(q) or 0) > 0 then return true end
+    end
+    return false
+end
+
+local function identity_etag(body)
+    return '"apisix-' .. ngx.md5(body) .. '"'
+end
+
+local function final_response(response, body, etag)
+    local negotiate = etag ~= nil
+    etag = etag or identity_etag(body)
+    if negotiate and accepts_gzip(ngx.var.http_accept_encoding) then
+        etag = "W/" .. etag
+    end
     apply_upstream_headers(response.headers)
     ngx.header["Content-Type"] =
         response_header(response.headers, "content-type") or "application/json"
     ngx.header["Cache-Control"] = "private, no-cache"
     ngx.header["ETag"] = etag
-    ngx.header["Vary"] = merge_vary(response_header(response.headers, "vary"))
+    ngx.header["Vary"] = merge_vary(response_header(response.headers, "vary"), negotiate)
 
     if ngx.var.http_if_match and
        not etag_matches(ngx.var.http_if_match, etag, false) then
@@ -561,6 +580,60 @@ function _M.list(_, ctx)
     return basic_passthrough(basic)
 end
 
+local function intersection_cache()
+    local cache = rawget(_G, "model_list_intersection_cache")
+    if type(cache) ~= "table" then
+        cache = { map = {}, order = {}, bytes = 0 }
+        rawset(_G, "model_list_intersection_cache", cache)
+    end
+    return cache
+end
+
+local function intersection_key(path, query, allowed)
+    -- 不保留其它查询参数。模型 ID 可包含 NUL，按字节长度编码，不能用分隔符拼接。
+    if not string_match(query, "^client_version=[%w%._%+%-]+$") then
+        return nil
+    end
+    local ids = {}
+    local bytes = #path + #query + 2
+    for id in pairs(allowed) do
+        local prefix = #id .. ":"
+        bytes = bytes + #prefix + #id
+        if bytes > INTERSECTION_CACHE_BYTES then
+            return nil
+        end
+        ids[#ids + 1] = prefix .. id
+    end
+    table_sort(ids)
+    return path .. "\0" .. query .. "\0" .. table_concat(ids)
+end
+
+local function cache_put(key, entry)
+    entry.bytes = #key + #entry.source_etag + #entry.etag + #entry.body
+    if entry.bytes > INTERSECTION_CACHE_BYTES then
+        return
+    end
+    local cache = intersection_cache()
+    local previous = cache.map[key]
+    if previous then
+        cache.bytes = cache.bytes - previous.bytes
+    else
+        cache.order[#cache.order + 1] = key
+    end
+    cache.map[key] = entry
+    cache.bytes = cache.bytes + entry.bytes
+    while #cache.order > INTERSECTION_CACHE_ENTRIES or cache.bytes > INTERSECTION_CACHE_BYTES do
+        local oldest = table.remove(cache.order, 1)
+        local evicted = oldest and cache.map[oldest]
+        if evicted then
+            cache.bytes = cache.bytes - evicted.bytes
+            cache.map[oldest] = nil
+        else
+            break
+        end
+    end
+end
+
 function _M.run(_, ctx)
     local status, body, headers = _M.admit(_, ctx)
     if status then
@@ -581,33 +654,51 @@ function _M.run(_, ctx)
     if not basic then
         return gateway_error(basic_err)
     end
-    if basic.status < 200 or basic.status >= 300 then
+    if basic.status == 304 or (basic.status >= 200 and basic.status < 300 and basic.status ~= 200) then
+        return gateway_error("incomplete basic catalog")
+    end
+    if basic.status ~= 200 then
         return basic_passthrough(basic)
     end
 
+    local basic_document, basic_decode_err = record_json.decode(basic.body)
+    if not basic_document then
+        return gateway_error("invalid basic catalog: " .. tostring(basic_decode_err))
+    end
+    local allowed, allowed_err = catalog_records(basic_document, basic.body, true)
+    if not allowed then
+        return gateway_error("invalid basic catalog: " .. tostring(allowed_err))
+    end
+    local cache_key = intersection_key(path, raw_query, allowed)
+    local cached = cache_key and intersection_cache().map[cache_key]
+    local original_headers = copy_request_headers(ORIGINAL_UPSTREAM_HOST)
+    if cached then
+        original_headers["If-None-Match"] = cached.source_etag
+    end
     local original, original_err = fetch(ORIGINAL_UPSTREAM_HOST, ORIGINAL_UPSTREAM_PORT,
-        path, raw_query, ORIGINAL_MAX_BYTES, copy_request_headers(ORIGINAL_UPSTREAM_HOST))
+        path, raw_query, ORIGINAL_MAX_BYTES, original_headers)
     if not original then
         return gateway_error(original_err)
     end
-    if original.status < 200 or original.status >= 300 then
+    local source_etag = response_header(original.headers, "etag")
+    if original.status == 304 then
+        if not cached or source_etag ~= cached.source_etag then
+            return gateway_error("source validator missed")
+        end
+        original.status = 200
+        return final_response(original, cached.body, cached.etag)
+    end
+    if original.status ~= 200 then
+        if original.status >= 200 and original.status < 300 then
+            return gateway_error("incomplete original catalog")
+        end
         apply_upstream_headers(original.headers)
         return original.status, original.body
-    end
-
-    local basic_document, basic_decode_err = core.json.decode(basic.body)
-    if not basic_document then
-        return gateway_error("invalid basic catalog: " .. tostring(basic_decode_err))
     end
 
     local original_document, original_decode_err = record_json.decode(original.body)
     if not original_document then
         return gateway_error("invalid original catalog: " .. tostring(original_decode_err))
-    end
-
-    local allowed, allowed_err = allowed_ids(basic_document)
-    if not allowed then
-        return gateway_error("invalid basic catalog: " .. tostring(allowed_err))
     end
 
     local body, filter_err = rewrite_catalog(original_document, original.body, allowed)
@@ -617,9 +708,12 @@ function _M.run(_, ctx)
     if #body > FINAL_MAX_BYTES then
         return gateway_error("filtered catalog exceeds limit")
     end
+    local etag = identity_etag(body)
+    if cache_key and type(source_etag) == "string" and string_match(source_etag, '^"[^"%c]+"$') then
+        cache_put(cache_key, { body = body, source_etag = source_etag, etag = etag })
+    end
 
-    original.status = 200
-    return final_response(original, body)
+    return final_response(original, body, etag)
 end
 
 return _M

@@ -103,8 +103,13 @@ func main() {
 		}
 		return &timedConn{Conn: c, c: clk}, nil
 	}}}
+	retain := os.Getenv("WS_RETENTION") == "v1"
 	dial := func() *websocket.Conn {
-		c, resp, err := websocket.Dial(ctx, os.Args[1], &websocket.DialOptions{HTTPClient: hc, HTTPHeader: map[string][]string{"Authorization": {"Bearer " + os.Getenv("WS_KEY")}}})
+		header := http.Header{"Authorization": {"Bearer " + os.Getenv("WS_KEY")}}
+		if retain {
+			header.Set("X-Responses-Retention", "v1")
+		}
+		c, resp, err := websocket.Dial(ctx, os.Args[1], &websocket.DialOptions{HTTPClient: hc, HTTPHeader: header})
 		if err != nil {
 			st := 0
 			if resp != nil {
@@ -112,6 +117,13 @@ func main() {
 			}
 			fmt.Printf("dial-error status=%d %v\n", st, err)
 			os.Exit(2)
+		}
+		if retain {
+			if resp.Header.Get("X-Responses-Retention") != "v1; grace=300" || len(resp.Header.Get("X-Responses-Operation")) != 43 {
+				fmt.Println("missing retention handshake")
+				os.Exit(2)
+			}
+			fmt.Println("retention=v1")
 		}
 		c.SetReadLimit(-1)
 		return c
@@ -214,6 +226,10 @@ func turn(ctx context.Context, c *websocket.Conn, i, size int, t0 time.Time) (st
 				rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				_, more, err := c.Read(rctx)
 				cancel()
+				if os.Getenv("WS_RETENTION") == "v1" && (err == nil || errors.Is(err, context.DeadlineExceeded)) {
+					fmt.Println("unexpected retained response after error")
+					os.Exit(2)
+				}
 				fmt.Printf("turn=%d after-error next=%.120q close=%v\n", i, more, websocket.CloseStatus(err))
 				return "", false, bytes.Contains(m, []byte("insufficient_memory"))
 			}

@@ -78,6 +78,7 @@ jobs:
             /var/tmp/ai-gateway-ladder/logs/ci/*/junit.xml
             /var/tmp/ai-gateway-ladder/logs/ci/*/results.jsonl
             /var/tmp/ai-gateway-ladder/logs/ci/*/manifest.json
+            /var/tmp/ai-gateway-ladder/logs/ci/*/restarts.json
             /var/tmp/ai-gateway-ladder/logs/ci/*/logs/
           if-no-files-found: ignore
 

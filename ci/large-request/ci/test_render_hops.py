@@ -7,6 +7,19 @@ from render_hops import render
 
 
 class RenderHopsTest(unittest.TestCase):
+    def test_capacity_hops_disable_swap(self):
+        here = Path(__file__).resolve().parent
+        services = {}
+        for filename in ("compose.yaml", "compose.full-stack.yaml"):
+            for hop, overrides in yaml.safe_load((here / filename).read_text())["services"].items():
+                services.setdefault(hop, {}).update(overrides)
+            for hop, service in services.items():
+                if hop == "mock":  # The provider is outside the production chain.
+                    continue
+                with self.subTest(filename=filename, hop=hop):
+                    self.assertTrue(service.get("mem_limit"))
+                    self.assertEqual(service.get("memswap_limit"), service["mem_limit"])
+
     def test_pr_is_five_hops_and_nightly_uses_production_worker_quota(self):
         here = Path(__file__).resolve().parent
         base = yaml.safe_load((here / "compose.yaml").read_text())["services"]

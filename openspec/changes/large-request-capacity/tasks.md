@@ -139,6 +139,8 @@ Milestones 0–2 end in local and CI acceptance only. No artifact deploys to pro
 
   **Verify:** the replay, the gate and the over-cap steps pass. Record the result.
 
+  **2026-12-26 local evidence:** [Keeper and bridge controls](../../../docs/records/capacity-keeper-bridge-2026-12-26.md#integrated-pair) preserve the old failures. Local Keeper `55044af` and bridge `a00876a` passed 8,191–8,193 items, named 16 MiB bridge refusals, 17.9 MB expansion, exact 256 MiB HTTP/WS (including a retained first frame), and real plus-one refusals without forwarding. Keep the compound tasks open. No deployment or pin change.
+
 ## 4. Shared skeleton + blob spool contract — milestone 2
 
 - [ ] 4.1 Write the shared contract and corpus:

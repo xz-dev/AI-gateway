@@ -25,6 +25,7 @@ nginx_config:
   error_log_level: warn
   http_server_configuration_snippet: |
     early_hints on;
+    gzip_proxied private no-cache no-store;
     more_clear_headers X-Client-Request-ID;
     error_page 413 = @payload_too_large;
     location @payload_too_large {

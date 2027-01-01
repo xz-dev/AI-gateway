@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run chain rungs against the live local stack (stack.sh up). usage: rungs.py RUNG... ; results -> $RUN/results.jsonl"""
 import datetime, glob, hashlib, json, os, re, socket, subprocess, sys, threading, time, urllib.request
+from contextlib import closing
+from http.client import HTTPConnection, HTTPResponse
 import hlib
 from hlib import T, sh, load, HOPS, FS, PFX
 
@@ -15,6 +17,7 @@ KEEPER_DIRECT, S2A = "http://127.0.0.1:18085", "http://127.0.0.1:18090"
 KEEPER = os.environ.get("ENTRY_URL", KEEPER_DIRECT)
 MIB = 1 << 20
 KIB = 1 << 10
+OVER_CAP = "http-image-256m-plus-one"
 GREP = re.compile(r"ticket|lease|capacity|spool|request_too_large|insufficient|413|503|507|panic|error", re.I)
 
 
@@ -41,7 +44,8 @@ def cont_body(n=32768):
     p = f"{BODIES}/cont-{n}.json"
     head = '{"type":"response.create","model":"gpt-5.1-codex","stream":true,"store":false,"previous_response_id":"{{PREV}}","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"'
     tail = '"}]}]}'
-    open(p, "w").write(head + "z" * (n - len(head) - len(tail)) + tail)
+    with open(p, "w") as f:
+        f.write(head + "z" * (n - len(head) - len(tail)) + tail)
     return p
 
 
@@ -154,16 +158,21 @@ def http_retry(path, bpath, retries=5, wait=2.0, on_refusal=None, **kw):
 
 
 def jload(p):
-    return json.load(open(p, "rb"))
+    with open(p, "rb") as f:
+        return json.load(f)
 
 
 def compare(cpath, rec, prefix_of=None):
-    """sha first; else semantic: top-level key diffs and input item diffs (no content printed)."""
+    """Compare by hash or input items. A continuation must show the expanded input."""
     if not rec:
         return {"mock_saw": False}
-    csha = hashlib.sha256(open(cpath, "rb").read()).hexdigest()
-    res = {"mock_saw": True, "client_bytes": os.path.getsize(cpath), "mock_bytes": rec["bytes"], "sha_equal": csha == rec["sha256"]}
-    if res["sha_equal"]:
+    digest = hashlib.sha256()
+    with open(cpath, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    res = {"mock_saw": True, "client_bytes": os.path.getsize(cpath), "mock_bytes": rec["bytes"],
+           "sha_equal": digest.hexdigest() == rec["sha256"]}
+    if res["sha_equal"] and prefix_of is None:
         return res
     try:
         c, m = jload(cpath), jload(f"{REC}/{rec['seq']}.body")
@@ -174,7 +183,10 @@ def compare(cpath, rec, prefix_of=None):
     res["top_changed"] = sorted(k for k in set(c) | set(m) if c.get(k, "<absent>") != m.get(k, "<absent>"))
     res["top_detail"] = {k: [str(c.get(k, "<absent>"))[:60], str(m.get(k, "<absent>"))[:60]] for k in res["top_changed"]
                          if k != "instructions"}
-    if prefix_of is not None:   # continuation: expanded input must start with turn-1 input
+    if prefix_of is not None:
+        # Keeper can insert the previous output between the old and new input. Never count an item twice.
+        res["new_input_equal"] = (isinstance(ci, list) and bool(ci) and isinstance(mi, list)
+                                  and len(mi) >= len(prefix_of) + len(ci) and mi[-len(ci):] == ci)
         ci = prefix_of
         mi = mi[:len(ci)] if isinstance(mi, list) else mi
     if isinstance(ci, list) and isinstance(mi, list):
@@ -265,7 +277,7 @@ def measured(name, fn, expect, n_bytes=None):
     row["load_after"] = load()
     row["mem"] = mem.stop()
     row["mock"] = hlib.mock_records(REC, s0)
-    row["residual_files"] = hlib.residual_files()
+    row["residual_files"] = hlib.residual_files(strict=name == OVER_CAP)
     row["hop_logs"] = hop_logs(since)
     # Sub2API raw-list decisions in this rung: count of the event name only (no line content kept)
     r = sh("podman", "logs", "--since", since, PFX + "-sub2api", timeout=120)
@@ -297,6 +309,61 @@ def http_rung(name, shape, n, expect, path="/v1/responses", retries=0):
     resp_recs = [r for r in row["mock"] if r["path"].endswith("/responses")]
     row["compare"] = compare(bp, resp_recs[-1] if resp_recs else None)
     drop_mock_bodies(row["mock"])
+    row["mock"] = strip_rec(row["mock"])
+    return row
+
+
+class OverCapResponse(HTTPResponse):
+    def _read_and_discard_trailer(self):
+        # http.client normally accepts EOF instead of the final empty trailer line.
+        remaining = 8192
+        while remaining > 0:
+            line = self.fp.readline(remaining)
+            if line == b"\r\n":
+                return
+            if not line.endswith(b"\r\n"):
+                break
+            remaining -= len(line)
+        raise ValueError("truncated or oversized over-cap response trailers")
+
+
+def post_over_cap(path):
+    headers = {"Authorization": "Bearer " + KEY, "Content-Type": "application/json",
+               "Transfer-Encoding": "chunked", "Connection": "close"}
+    sent = 0
+    t0 = time.time()
+    with closing(HTTPConnection(KEEPER_DIRECT.split("//")[1], timeout=900)) as conn, open(path, "rb") as src:
+        conn.response_class = OverCapResponse
+        conn.request("POST", "/v1/responses", headers=headers)
+        while chunk := src.read(65536):
+            conn.send(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+            sent += len(chunk)
+        try:
+            conn.send(b"0\r\n\r\n")
+        except OSError:
+            pass  # Keeper may already have refused the last payload byte. Still require its full reply.
+        with conn.getresponse() as response:
+            length = response.length
+            data = response.read(8193)
+            if len(data) > 8192 or (not response.chunked and length != len(data)):
+                raise ValueError("oversized, unframed or truncated over-cap response")
+    secs = time.time() - t0
+    return {"status": response.status, "payload_bytes": sent, "body": data.decode(), "body_len": len(data),
+            "secs": round(secs, 3), "timing": {"t0_unix": t0, "terminal": secs}}
+
+
+def over_cap_rung():
+    cap = 256 * MIB
+    if os.environ.get("NIGHTLY") == "1" or os.environ.get("CAP_BYTES") != str(cap) or KEEPER != KEEPER_DIRECT:
+        raise ValueError("over-cap rung requires the ordinary 256 MiB keeper ladder, not NIGHTLY")
+    path, meta = body("image", cap + 1)
+    if meta["bytes"] != cap + 1 or os.path.getsize(path) != cap + 1:
+        raise ValueError("wrong over-cap corpus size")
+    before = set(os.listdir(REC))
+    row = measured(OVER_CAP, lambda: post_over_cap(path), "413 request_too_large from keeper", n_bytes=cap + 1)
+    if any(f.endswith(".body") for f in set(os.listdir(REC)) - before):
+        raise ValueError("over-cap request reached mock")
+    row["gen"], row["client_path"] = meta, "/v1/responses"
     row["mock"] = strip_rec(row["mock"])
     return row
 
@@ -1371,6 +1438,7 @@ RUNGS = {
     "http-image-1m": lambda: [http_rung("http-image-1m", "image", MIB, "200")],
     "http-image-64m": lambda: [http_rung("http-image-64m", "image", 64 * MIB, "200 with ticket")],
     "http-image-245m": lambda: [http_rung("http-image-245m", "image", MB245, "200 with ticket")],
+    OVER_CAP: lambda: [over_cap_rung()],
     "http-image-256m": lambda: [http_rung("http-image-256m", "image", 256 * MIB, "200 with ticket")],
     "ws-image-1m": lambda: [ws_rung("ws-image-1m", "image", MIB, "2 turns completed")],
     "ws-image-64m": lambda: [ws_rung("ws-image-64m", "image", 64 * MIB, "both turns ticketed (turn1 frame = 64 MiB exactly)", turn1=64 * MIB)],

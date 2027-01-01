@@ -39,13 +39,40 @@ trap cleanup EXIT HUP INT TERM
 cat >"$work/stub.py" <<'PY'
 import hashlib, http.server, json, signal, sys, threading, time
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-NAMES = {8090: "model-catalog", 8317: "cpa", 8080: "sub2api", 3000: "aisix"}
-hits = {name: 0 for name in NAMES.values()}
+NAMES = {8090: "model-catalog", 8317: "cpa", 8080: "sub2api", 3000: "aisix", 9081: "source"}
+hits = dict.fromkeys([*NAMES.values(), "source_304"], 0)
 def handler(name):
     class H(http.server.BaseHTTPRequestHandler):
         def reply(self):
             if self.path == "/__hits":
                 body = json.dumps(hits).encode()
+            elif name in ("sub2api", "source") and self.path.startswith("/v1/models"):
+                hits[name] += 1
+                if name == "sub2api":
+                    mode = self.headers.get("Authorization")
+                    if mode == "Bearer revoked":
+                        self.send_response(401)
+                        self.end_headers()
+                        return
+                    ids = ["x"] if mode == "Bearer narrow" else ["z/a", "x"]
+                    body = json.dumps({"data": [{"id": m} for m in ids]}).encode()
+                else:
+                    body = json.dumps({"models": [{"slug": m, "notes": "x" * 600} for m in ("hidden", "z/a", "x")]}).encode()
+                tag = '"source"'
+                hit = name == "source" and self.headers.get("If-None-Match") == tag
+                if hit:
+                    hits["source_304"] += 1
+                self.send_response(304 if hit else 200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Vary", "X-Variant")
+                if name == "source":
+                    self.send_header("ETag", tag)
+                if not hit:
+                    self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if not hit:
+                    self.wfile.write(body)
+                return
             else:
                 hits[name] += 1
                 data = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -95,12 +122,14 @@ def fetch(method, port, path):
 deadline = time.time() + 60
 while True:
     try:
-        fetch("GET", 9080, "/healthz")
-        break
+        fetch("GET", 8090, "/__hits")
+        if fetch("GET", 9083, "/models-table")[0] == 200:
+            break
     except OSError:
-        if time.time() > deadline:
-            raise SystemExit("APISIX did not start")
-        time.sleep(0.5)
+        pass
+    if time.time() > deadline:
+        raise SystemExit("APISIX or stub did not start")
+    time.sleep(0.2)
 failed = 0
 for case in sys.argv[1:]:
     method, port, path, want = case.split(" ", 3)
@@ -232,6 +261,11 @@ for plane in ("services/firewall/apisix", "services/routing/apisix-models"):
     listen = "".join(f"    - ip: 127.0.0.1\n      port: {port}\n" for port in ports)
     text = re.sub(r"(?m)^  node_listen:\n(?:    .*\n)+", "  node_listen:\n" + listen, text, count=1)
     (work / (plane.rsplit("/", 1)[1] + ".config.yaml")).write_text(text, encoding="utf-8")
+# The intersection cosockets need numeric addresses in a DNS-free namespace.
+lua = (root / "services/firewall/apisix/lua/model_list_intersection.lua").read_text()
+lua = lua.replace('"ai-sse-keepalive-ingress-relay"', '"127.0.0.1"').replace('"apisix-models"', '"127.0.0.1"')
+lua = lua.replace("ORIGINAL_UPSTREAM_PORT = 9080", "ORIGINAL_UPSTREAM_PORT = 9081")
+(work / "model_list_intersection.lua").write_text(lua)
 PY
 cp "$root/services/routing/apisix-models/apisix.yaml" "$work/apisix-models.yaml"
 chmod -R a+rX "$work"
@@ -262,11 +296,15 @@ run_plane() {
     -v "$work/stub.py:/stub.py:ro" "$python_image" python3 /stub.py >/dev/null
   "${RUNTIME[@]}" run --rm --network "container:$plane" \
     -v "$work/$probe:/probe.py:ro" "$python_image" python3 /probe.py "$@"
+  if [ "$name" = apisix ]; then
+    "${RUNTIME[@]}" run --rm --network "container:$plane" \
+      -v "$root/ops/scripts/tests/catalog_wire.py:/wire.py:ro" "$python_image" python3 /wire.py
+  fi
   remove_plane
 }
 
 run_plane apisix "$root/services/firewall/apisix/apisix.yaml" probe.py \
-  "$root/services/firewall/apisix/lua:/opt/apisix/custom:ro" -- \
+  "$work/model_list_intersection.lua:/opt/apisix/custom/model_list_intersection.lua:ro" -- \
   "GET 9083 /models-table model-catalog" \
   "POST 9083 /models-table/refresh model-catalog" \
   "GET 9083 /models-table/refresh 404" \

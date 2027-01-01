@@ -29,10 +29,13 @@ local function run(original, options)
     local fake = {
         var = {uri = options.path or "/v1/models", args = query,
             remote_addr = "127.0.0.1", http_if_none_match = options.etag,
-            http_if_match = options.if_match},
+            http_if_match = options.if_match, http_accept_encoding = options.encoding},
         req = {get_method = function() return "GET" end,
             get_headers = function() return {Authorization = "Bearer fixture-only"} end},
-        header = {}, shared = {["model-list-intersection"] = dict}, md5 = real_ngx.md5,
+        header = {}, shared = {["model-list-intersection"] = dict}, md5 = function(body)
+            assert(not options.no_hash, "cached result rehashed")
+            return real_ngx.md5(body)
+        end,
         now = function() return clock.t end,
         sleep = function(s) clock.t = clock.t + (s or 0) end,
     }
@@ -45,12 +48,16 @@ local function run(original, options)
             request = function(self, request)
                 calls[#calls + 1] = {host = self.host, port = self.port, request = request, active = active}
                 local basic = self.host == "ai-sse-keepalive-ingress-relay"
-                local body = basic and (options.basic or '{"models":[{"slug":"c/allowed"}]}') or original
                 local headers = basic and (options.basic_headers or {}) or (options.headers or {})
                 local status = basic and (options.basic_status or 200) or (options.original_status or 200)
+                local body = basic and (options.basic or '{"models":[{"slug":"c/allowed"}]}') or original
+                if not basic and options.conditional and request.headers["If-None-Match"] == (options.headers or {}).ETag then
+                    status = 304
+                    body = "NOT-TRANSFERRED"
+                end
                 local sent = false
                 return {status = status, headers = headers, body_reader = function()
-                    if sent then return nil end
+                    if sent or status == 304 then return nil end
                     sent = true
                     return body
                 end}
@@ -93,7 +100,7 @@ test("authorized records retain exact JSON numbers and unknown metadata", functi
         "models path changed")
     assert(calls[1].request.headers.Authorization == "Bearer fixture-only", "client auth changed")
     assert(headers["Cache-Control"] == "private, no-cache", "cache policy changed")
-    assert(headers["Vary"] == "Authorization", "authorization variance lost")
+    assert(headers["Vary"] == "Authorization, Accept-Encoding", "authorization variance lost")
 end)
 
 test("conditional response uses final exact entity", function()
@@ -292,6 +299,137 @@ test("admit remains a slot-only entry point for the old route", function()
     assert(status == nil and #calls == 0 and held)
     status, _, _, calls, _, held = run(nil, {entry = "admit", active = 1})
     assert(status == 503 and #calls == 0 and not held)
+end)
+
+test("internal 304 reuses the filtered body and order without a second intersection", function()
+    rawset(_G, "model_list_intersection_cache", nil)
+    local raw = '{"models":[{"slug":"z/a"},{"slug":"c/allowed"},{"slug":"A"}]}'
+    local basic = '{"data":[{"id":"A"},{"id":"c/allowed"},{"id":"z/a"}]}'
+    local headers = {ETag = '"source-1"'}
+    local status, body, _, calls = run(raw, {basic = basic, headers = headers})
+    assert(status == 200 and body == raw)
+    assert(calls[2].request.headers["If-None-Match"] == nil)
+    status, body, _, calls = run(raw, {basic = basic, headers = headers, conditional = true, no_hash = true})
+    assert(status == 200 and body == raw, "cached body diverged: " .. tostring(body))
+    assert(calls[2].request.headers["If-None-Match"] == '"source-1"')
+    assert(#calls == 2, "entitlement was not checked again")
+    local narrowed = '{"data":[{"id":"A"}]}'
+    status, body, _, calls = run(raw, {basic = narrowed, headers = headers, conditional = true})
+    assert(status == 200 and body == '{"models":[{"slug":"A"}]}')
+    assert(calls[2].request.headers["If-None-Match"] == nil, "a different entitlement reused the validator")
+    status, body, _, calls = run(raw, {basic_status = 401, basic = '{"error":"denied"}', headers = headers, conditional = true})
+    assert(status == 404 and body == "" and #calls == 1, "revoked access reused the intersection")
+    status, body = run(raw, {basic = "{", headers = headers, conditional = true})
+    assert(status == 502, "invalid entitlement reused the intersection")
+    status, _, _, calls = run(raw, {basic = basic, headers = headers, conditional = true, query = "client_version=other"})
+    assert(calls[2].request.headers["If-None-Match"] == nil, "another catalog version reused the validator")
+end)
+
+test("cache misses stay uncached and admission still blocks readers", function()
+    rawset(_G, "model_list_intersection_cache", nil)
+    local raw = '{"models":[{"slug":"c/allowed"}]}'
+    for i = 1, 33 do
+        local id = string.format("m%02d", i)
+        local status, _, _, calls = run('{"models":[{"slug":"' .. id .. '"}]}', {
+            basic = '{"data":[{"id":"' .. id .. '"}]}',
+            headers = {ETag = '"e' .. i .. '"'},
+        })
+        assert(status == 200 and calls[2].request.headers["If-None-Match"] == nil)
+    end
+    local status, _, _, calls = run('{"models":[{"slug":"m01"}]}', {
+        basic = '{"data":[{"id":"m01"}]}',
+        headers = {ETag = '"e1"'},
+        conditional = true,
+    })
+    assert(status == 200 and calls[2].request.headers["If-None-Match"] == nil, "evicted entry was reused")
+    status, _, _, calls = run('{"models":[{"slug":"m33"}]}', {
+        basic = '{"data":[{"id":"m33"}]}',
+        headers = {ETag = '"e33"'},
+        conditional = true,
+    })
+    assert(calls[2].request.headers["If-None-Match"] == '"e33"')
+
+    local huge = string.rep("x", 8 * 1024 * 1024 + 64)
+    local fat = '{"models":[{"slug":"c/allowed","blob":"' .. huge .. '"}]}'
+    status, _, _, calls = run(fat, {headers = {ETag = '"fat"'}})
+    assert(status == 200 and calls[2].request.headers["If-None-Match"] == nil)
+    status, _, _, calls = run(fat, {headers = {ETag = '"fat"'}, conditional = true})
+    assert(calls[2].request.headers["If-None-Match"] == nil, "oversized entry was cached")
+
+    status, _, _, calls = run(raw, {headers = {ETag = '"held"'}, active = 1})
+    assert(status == 503 and #calls == 0, "a busy slot still read the cache")
+end)
+
+test("retained bytes include the key and source validator, even for an empty intersection", function()
+    rawset(_G, "model_list_intersection_cache", nil)
+    local huge = string.rep("x", 8 * 1024 * 1024)
+    local status, body = run(original, {basic = '{"data":[{"id":"' .. huge .. '"}]}', headers = {ETag = '"tag"'}})
+    assert(status == 200 and not body:find("c/allowed", 1, true))
+    local cache = rawget(_G, "model_list_intersection_cache")
+    assert(not cache or next(cache.map) == nil, "oversized key retained")
+    local tag = '"source"'
+    status, body = run(original, {headers = {ETag = tag}})
+    cache = rawget(_G, "model_list_intersection_cache")
+    local key = next(cache.map)
+    local charge = #key + #tag + #body + #cache.map[key].etag
+    assert(cache.bytes == charge, "incomplete byte charge")
+    status, body = run(original, {headers = {ETag = '"source2"'}})
+    assert(cache.bytes == charge + 1, "replacement double-charged")
+end)
+
+test("distinct authorization sets cannot share a validator via a separator in an ID", function()
+    rawset(_G, "model_list_intersection_cache", nil)
+    local raw = '{"models":[{"slug":"a"},{"slug":"b"}]}'
+    local separate = '{"data":[{"id":"a"},{"id":"b"}]}'
+    local joined = [[{"data":[{"id":"a\u0000b"}]}]]
+    local headers = {ETag = '"one-source"'}
+    local _, expected_joined = run(raw, {basic = joined})
+    local _, expected_separate = run(raw, {basic = separate})
+    assert(expected_joined ~= expected_separate)
+    local status, body = run(raw, {basic = separate, headers = headers})
+    assert(status == 200 and body == expected_separate)
+    local _, calls
+    status, body, _, calls = run(raw, {basic = joined, headers = headers, conditional = true})
+    assert(status == 200 and body == expected_joined, "intersection crossed authorization sets")
+    assert(calls[2].request.headers["If-None-Match"] == nil)
+end)
+
+test("partial, ambiguous and unconfirmed responses cannot revalidate a cached intersection", function()
+    rawset(_G, "model_list_intersection_cache", nil)
+    local status, _, headers = run(original, {headers = {ETag = '"source"'}})
+    assert(status == 200)
+    local calls
+    for _, options in ipairs({
+        {basic_status = 304}, {basic_status = 206},
+        {basic = '{"data":[{"id":"a","id":"c/allowed"}]}'},
+        {basic = '{"models":[],"models":[{"slug":"c/allowed"}]}'},
+    }) do
+        options.etag = headers.ETag
+        status, _, _, calls = run(original, options)
+        assert(status == 502 and #calls == 1, "invalid entitlement reached source")
+    end
+    for _, code in ipairs({206, 304, 502}) do
+        status, _, _, calls = run(original, {original_status = code, headers = {ETag = '"different"'}, etag = headers.ETag})
+        assert(status == 502 and #calls == 2, "unverified source served cached rows")
+    end
+    local extra = {query = "client_version=fixture&other=1", headers = {ETag = '"source"'}, conditional = true}
+    run(original, extra)
+    status, _, _, calls = run(original, extra)
+    assert(status == 200 and calls[2].request.headers["If-None-Match"] == nil)
+end)
+
+test("versioned route keeps identity bytes and varies the outer encoding", function()
+    rawset(_G, "model_list_intersection_cache", nil)
+    local raw = '{"models":[{"slug":"c/allowed"}]}'
+    local status, body, headers = run(raw, {headers = {ETag = '"source"'}})
+    assert(status == 200 and body == raw)
+    assert(headers["Content-Encoding"] == nil, "lua must not gzip or add another codec")
+    assert(headers.Vary == "Authorization, Accept-Encoding")
+    assert(headers.ETag == '"apisix-' .. real_ngx.md5(raw) .. '"')
+    status, body, headers = run(raw, {etag = "W/" .. headers.ETag, headers = {ETag = '"source"'}, conditional = true})
+    assert(status == 304 and body == "")
+    status, body = run(raw, {if_match = '"nope"', etag = headers.ETag, headers = {ETag = '"source"'}})
+    assert(status == 412 and body == "")
 end)
 
 print("PASS all " .. total .. " front JSON contract checks")
